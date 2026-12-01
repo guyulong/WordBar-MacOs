@@ -1,6 +1,6 @@
 # 词隙 · WordBar
 
-[English](README.en.md) · [下载 macOS 通用版](https://github.com/guyulong/WordBar/releases/latest)
+[English](README.en.md) · [下载 macOS 通用版 DMG](https://github.com/guyulong/WordBar/releases/latest)
 
 词隙是一款离线的 macOS 菜单栏背单词工具。开始一轮后，英文直接出现在屏幕顶部，点一下就能看释义并评分。
 
@@ -12,9 +12,11 @@
 
 ## 下载和打开
 
-1. 前往 [GitHub Releases](https://github.com/guyulong/WordBar/releases/latest)，下载 `WordBar-*-macOS-universal.zip`。通用版支持 macOS 13 或更新版本，适用于 Apple 芯片和 Intel Mac。
-2. 解压后将「词隙.app」移到「应用程序」，再双击打开。启动后点击屏幕顶部的书本图标。
-3. 此版本使用 ad hoc 签名，未做 Apple 公证。若 macOS 阻止首次打开，请核对下载来源和同页提供的 SHA-256。确认信任应用后，可在「系统设置 → 隐私与安全性」选择「仍要打开」。[Apple 的说明](https://support.apple.com/zh-cn/102445)
+1. 前往 [GitHub Releases](https://github.com/guyulong/WordBar/releases/latest)，下载 `WordBar-*-macOS-universal.dmg`。通用版支持 macOS 13 或更新版本，适用于 Apple 芯片和 Intel Mac。
+2. 打开 DMG，把「词隙.app」拖到「应用程序」，然后从「应用程序」打开词隙。启动后点击屏幕顶部的书本图标。
+3. 此版本使用 ad hoc 签名，未做 Apple 公证。若 macOS 阻止首次打开，请核对下载来源和同页提供的 `.dmg.sha256` 校验文件。确认信任应用后，可在「系统设置 → 隐私与安全性」选择「仍要打开」。[Apple 的说明](https://support.apple.com/zh-cn/102445)
+
+发布页也提供 ZIP，解压后可将应用移到「应用程序」。
 
 ## 学习和测验
 

@@ -1,6 +1,6 @@
 # WordBar · 词隙
 
-[简体中文](README.md) · [Download for macOS](https://github.com/guyulong/WordBar/releases/latest)
+[简体中文](README.md) · [Download the macOS DMG](https://github.com/guyulong/WordBar/releases/latest)
 
 WordBar is an offline vocabulary trainer for the macOS menu bar. Start a round to see an English word at the top of the screen. Click it to check the meaning and rate your recall.
 
@@ -12,9 +12,11 @@ Click ✓ if you remembered it or ✗ if you forgot it. Click the meaning to ope
 
 ## Download and open
 
-1. Download `WordBar-*-macOS-universal.zip` from [GitHub Releases](https://github.com/guyulong/WordBar/releases/latest). It runs on macOS 13 or later on Apple silicon and Intel Macs.
-2. Unzip it, move the app to Applications, and open it. Click the book icon at the top of the screen to start.
-3. This build uses an ad hoc signature and has not been notarized by Apple. If macOS blocks the first launch, check the download source and the SHA-256 file on the release page. If you trust the app, choose **Open Anyway** under **System Settings → Privacy & Security**. [Apple’s instructions](https://support.apple.com/en-us/102445)
+1. Download `WordBar-*-macOS-universal.dmg` from [GitHub Releases](https://github.com/guyulong/WordBar/releases/latest). It runs on macOS 13 or later on Apple silicon and Intel Macs.
+2. Open the DMG, drag the app to Applications, then open it from Applications. Click the book icon at the top of the screen to start.
+3. This build uses an ad hoc signature and has not been notarized by Apple. If macOS blocks the first launch, check the download source and the `.dmg.sha256` file on the release page. If you trust the app, choose **Open Anyway** under **System Settings → Privacy & Security**. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
+The release page also offers a ZIP. Unzip it and move the app to Applications.
 
 ## Study and quiz
 
