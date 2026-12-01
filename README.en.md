@@ -2,12 +2,13 @@
 
 [简体中文](README.md) · [Download for macOS](https://github.com/guyulong/WordBar/releases/latest)
 
-WordBar is an offline vocabulary trainer for the macOS menu bar. Start a round to see an English word, recall its meaning, then reveal the answer and rate your recall with ✓ or ✗.
+WordBar is an offline vocabulary trainer for the macOS menu bar. Start a round to see an English word at the top of the screen. Click it to check the meaning and rate your recall.
 
-<p>
-  <img src="docs/images/study-card.png" alt="A WordBar study card with US and UK IPA, a Chinese definition, and rating buttons" width="315">
-  <img src="docs/images/review-quiz.png" alt="A WordBar quiz asking the learner to choose the matching meaning" width="423">
-</p>
+| See the word and recall its meaning | Click the word to reveal the answer and rate it |
+| :---: | :---: |
+| <img src="docs/images/menu-bar-word.png" alt="The macOS menu bar shows the word commute" width="184"> | <img src="docs/images/menu-bar-rating.png" alt="The same menu bar item shows the Chinese meaning with check and cross buttons" width="184"> |
+
+Click ✓ if you remembered it or ✗ if you forgot it. Click the meaning to open the full card and see or hear the US and UK pronunciations.
 
 ## Download and open
 
@@ -17,10 +18,32 @@ WordBar is an offline vocabulary trainer for the macOS menu bar. Start a round t
 
 ## Study and quiz
 
-- **Study in the menu bar.** A round defaults to 10 words, with a new word every 30 seconds. Click a word to reveal its meaning and rate it. Click the meaning for the full card with US and UK IPA and audio. You can change the round size, rotation, order, and display. Four-button ratings open the card directly.
-- **Review at the right time.** By default, due words appear before new ones. FSRS-6 uses your ratings to schedule each word. Unrated words return to the back of the queue.
-- **Quiz yourself in both directions.** Right-click to quiz today’s words or all studied words. You can also enable a quiz at the end of every round. Questions mix word-to-meaning and meaning-to-word prompts, with priority for words you have repeatedly forgotten. Quiz answers are saved separately.
-- **Switch languages.** Choose Chinese or English in **Settings → 语言 / Language**. Study content uses the original deck text. The same right-click menu also lets you quit WordBar.
+- **Spaced repetition.** FSRS-6 uses your ratings to schedule each word. Words skipped by the timer or the **See later** button return to the end of the current queue.
+- **Two-way quizzes.** Right-click to quiz today’s words or all studied words. Questions mix word-to-meaning and meaning-to-word prompts, with priority for words you have repeatedly forgotten. Answers are saved separately.
+- **Menu bar controls.** The right-click menu also opens Settings or quits WordBar. In the full card, use keys 1–2 or 1–4 to rate the word and → to see it later.
+
+<p>
+  <img src="docs/images/study-card.png" alt="A WordBar study card with US and UK IPA, a Chinese definition, and rating buttons" width="315">
+  <img src="docs/images/review-quiz.png" alt="A WordBar quiz asking the learner to choose the matching meaning" width="423">
+</p>
+
+## Settings
+
+Click the gear in the WordBar panel or right-click the menu bar item and choose **Settings…**. Your preferences are saved on this Mac.
+
+| Setting | Default | Options and behavior |
+| --- | --- | --- |
+| Deck | Everyday English | Before starting a round, select Everyday English, CET-4, CET-6, or an imported deck in the panel. |
+| Language | Chinese | Switch to English at any time. The interface updates immediately and deck content uses its original text. |
+| Round size | 10 | Set 1–100 words per round. Changes apply to the next round. The same value limits manual quiz length. |
+| Study order | Reviews first | Or mix one new word in after every three due words. Changes apply to the next round. |
+| Rating buttons | Two | Two ratings are **Forgot / Remembered**. Four ratings are **Again / Hard / Good / Easy** and open the full card. |
+| When a word is clicked | Menu bar meaning | With two ratings, choose between revealing and rating the word in the menu bar or opening the full card. |
+| Advance words | On a timer | Or advance manually. The timer pauses while viewing the meaning, the card, or Settings. |
+| Time per word | 30 seconds | Set 1–3,600 seconds when timed rotation is on. |
+| Start a quiz after each round | Off | Turn on to quiz the words from the completed round. You can also start a manual quiz from the right-click menu. |
+
+<img src="docs/images/settings.png" alt="WordBar settings in Chinese, showing language, study rounds, ratings, word rotation, and importing word lists" width="432">
 
 ## Decks and import
 
@@ -30,7 +53,7 @@ WordBar is an offline vocabulary trainer for the macOS menu bar. Start a round t
 | CET-4 | 4,025 |
 | CET-6 | 5,278, including 1,253 additional CET-6 entries |
 
-CET-4 and CET-6 share progress for overlapping words. To import your own list, go to **Settings → Import word list** and select a UTF-8 CSV or TSV. The first column is the word or phrase and the second is its meaning. The header is optional. Reimporting a file with the same name updates that deck and retains study history.
+CET-4 and CET-6 share progress for overlapping words. To import your own list, go to **Settings → Personal word list → Import file…** and select a UTF-8 CSV or TSV. The first column is the word or phrase and the second is its meaning. The header is optional. Reimporting a file with the same name updates that deck and retains study history.
 
 ```csv
 word,meaning
