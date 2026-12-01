@@ -1,0 +1,25 @@
+WordBar 内置词库说明
+
+日常英语（daily.tsv）
+301 条英文单词、实用短语与中文释义，为本应用独立编写。内容涉及通勤、
+购物、用餐、工作沟通、居家、健康与旅行，按照话题排列。
+
+四级、六级词汇（cet4.tsv 与 cet6.tsv）
+来源：exam-data / CETVocabulary 项目贡献者
+https://github.com/exam-data/CETVocabulary/tree/1d8547ce8042380b41759f53a63d1beb6bfd72c1
+输入文件：cet_full_list.json
+来源与分级说明：
+https://github.com/exam-data/CETVocabulary/blob/1d8547ce8042380b41759f53a63d1beb6bfd72c1/docs/sources.md
+
+上游按《全国大学英语四、六级考试大纲（2016 年修订版）》整理。WordBar
+取其中的英文和中文释义，保留源文件顺序，转换为两列 TSV；按六级标记拆分
+成 4025 条未标星的四级词汇和 1253 条标星的六级增量词汇。选择六级词库
+即可学习完整的 5278 条。先学新增词，再学与四级词库共享进度的基础词。
+此整理来自社区项目，收录的字段为英文词目和中文释义。
+保留了专名和普通词的大小写差异，例如 May（五月）和 may（可能）。
+
+这两份改编词表与上游数据采用相同许可：
+Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
+（署名—非商业性使用—相同方式共享 4.0 国际）
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+完整许可文本随包附在 CET-LICENSE.txt 中。此许可针对上述两份词表。

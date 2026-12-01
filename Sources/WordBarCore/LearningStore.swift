@@ -1,0 +1,161 @@
+import Foundation
+import FSRS
+
+/// 管理本机词库、设置和复习进度；界面在主线程顺序提交学习操作。
+public final class LearningStore {
+    public private(set) var preferences = Preferences()
+    public private(set) var importedDecks: [WordDeck] = []
+    private let database: LearningDatabase
+    private var cardByWordID: [String: Card] = [:]
+    private let scheduler = FSRS(parameters: .init(w: FSRSDefaults.defaultWv6))
+
+    /// 从指定目录恢复设置、个人词库与每词最后一次评分后的卡片状态。
+    public init(directory: URL) throws {
+        database = try LearningDatabase(directory: directory)
+        let decoder = JSONDecoder()
+        try database.run("SELECT payload FROM settings WHERE id = 1") { row in
+            self.preferences = try decoder.decode(Preferences.self, from: LearningDatabase.data(row, column: 0))
+        }
+        try database.run("SELECT payload FROM decks ORDER BY rowid") { row in
+            let deck = try decoder.decode(WordDeck.self, from: LearningDatabase.data(row, column: 0))
+            self.importedDecks.append(deck)
+        }
+        // 从每词最后一次提交恢复；之前每次评分的完整记录仍保存在库中。
+        try database.run("""
+            SELECT r.word_id, r.payload FROM reviews r
+            JOIN (SELECT word_id, MAX(revision) AS revision FROM reviews GROUP BY word_id) latest
+            ON latest.word_id = r.word_id AND latest.revision = r.revision
+            """) { row in
+            let id = String(decoding: try LearningDatabase.data(row, column: 0), as: UTF8.self)
+            let result = try decoder.decode(RecordLogItem.self, from: LearningDatabase.data(row, column: 1))
+            self.cardByWordID[id] = result.card
+        }
+    }
+
+    /// 校验每轮数量与轮换秒数，仅在设置写入成功后更新当前值。
+    public func savePreferences(_ value: Preferences) throws {
+        guard (1...100).contains(value.roundSize), (1...3600).contains(value.intervalSeconds) else {
+            throw AppTextError("每轮词数需在 1 至 100 之间，轮换时间需在 1 至 3600 秒之间。",
+                               "Choose 1–100 words per round and a rotation interval of 1–3600 seconds.")
+        }
+        let json = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+        try database.run("""
+            INSERT INTO settings(id, payload) VALUES (1, ?)
+            ON CONFLICT(id) DO UPDATE SET payload = excluded.payload
+            """, [json])
+        preferences = value
+    }
+
+    /// 按词库标识整批保存导入内容，重复导入同一标识时保留已有学习记录。
+    public func saveImportedDeck(_ deck: WordDeck) throws {
+        let json = String(decoding: try JSONEncoder().encode(deck), as: UTF8.self)
+        try database.run("""
+            INSERT INTO decks(id, payload) VALUES (?, ?)
+            ON CONFLICT(id) DO UPDATE SET payload = excluded.payload
+            """, [deck.id, json])
+        if let index = importedDecks.firstIndex(where: { $0.id == deck.id }) {
+            importedDecks[index] = deck
+        } else {
+            importedDecks.append(deck)
+        }
+    }
+
+    /// 按当前时刻统计选中词库的到期词和新词，其他词保留到以后复习。
+    public func counts(for deck: WordDeck, now: Date) -> (due: Int, new: Int) {
+        let available = self.availableWords(in: deck, now: now)
+        return (available.due.count, available.new.count)
+    }
+
+    /// 从当前词库选出一轮不同的词，复习词按到期时间取，新词沿用词表顺序。
+    public func round(for deck: WordDeck, now: Date) -> [WordEntry] {
+        let available = self.availableWords(in: deck, now: now)
+        let dueWords = available.due.sorted { $0.due < $1.due }
+        let newWords = available.new
+        var result: [WordEntry] = []
+        var dueIndex = 0
+        var newIndex = 0
+        var consecutiveReviews = 0
+        while result.count < preferences.roundSize && (dueIndex < dueWords.count || newIndex < newWords.count) {
+            // 穿插学习时每三个到期词插入一个新词，一类用尽后由另一类补足。
+            let insertNew = preferences.interleave && consecutiveReviews >= 3
+            if newIndex < newWords.count && (dueIndex == dueWords.count || insertNew) {
+                result.append(newWords[newIndex])
+                newIndex += 1
+                consecutiveReviews = 0
+            } else {
+                result.append(dueWords[dueIndex].word)
+                dueIndex += 1
+                consecutiveReviews += 1
+            }
+        }
+        return result
+    }
+
+    /// 用当前词、评级和提交时间计算新卡片；完整的评分和卡片在同一次写入中生效。
+    public func record(_ grade: Grade, for word: WordEntry, now: Date) throws {
+        let previous = cardByWordID[word.id] ?? FSRSDefaults().createEmptyCard(now: now)
+        let rating: Rating
+        switch grade {
+        case .again: rating = .again
+        case .hard: rating = .hard
+        case .good: rating = .good
+        case .easy: rating = .easy
+        }
+        let result = try scheduler.next(card: previous, now: now, grade: rating)
+        // 保留原有 card 与 log 的结构，同一条写入追加词语快照，以便词表更新后仍能出题。
+        let snapshot = GradedWordSnapshot(card: result.card, log: result.log, word: word)
+        let json = String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self)
+        try database.run(
+            "INSERT INTO reviews(word_id, revision, payload) VALUES (?, ?, ?)",
+            [word.id, String(result.card.reps), json]
+        )
+        cardByWordID[word.id] = result.card
+    }
+
+    /// 从指定范围抽取至多 limit 道不同词的题目，完整词库仅用于补充释义与干扰项。
+    public func makeQuiz(scope: QuizScope, roundWords: [WordEntry], decks: [WordDeck], now: Date,
+                         limit: Int) throws -> [QuizQuestion] {
+        guard limit > 0, scope != .round || !roundWords.isEmpty else { return [] }
+        let history = try database.quizHistory(scope: scope, roundWords: roundWords, now: now)
+        return makeQuizQuestions(scope: scope, roundWords: roundWords, decks: decks, history: history, limit: limit)
+    }
+
+    /// 保存本题首次选择的方向、对错与时间。该操作独立于 FSRS 卡片和学习历史。
+    public func recordQuizAnswer(_ question: QuizQuestion, selected: Int, now: Date) throws {
+        guard question.choices.indices.contains(selected), question.choices.indices.contains(question.correctIndex) else {
+            throw AppTextError("选项已失效，请重新打开测验。", "This choice is unavailable. Reopen the quiz.")
+        }
+        let isCorrect = selected == question.correctIndex
+        try database.run("""
+            INSERT INTO quiz_answers(question_id, word_id, asks_for_word, is_correct, answered_at)
+            VALUES (?, ?, ?, ?, ?) ON CONFLICT(question_id) DO NOTHING
+            """, [question.id.uuidString, question.word.id, question.asksForWord ? "1" : "0",
+                  isCorrect ? "1" : "0", String(now.timeIntervalSince1970)])
+    }
+
+    /// 统一计数与出词的资格判断；忽略重复拼写，保留词库中第一次出现的释义。
+    private func availableWords(in deck: WordDeck, now: Date) -> (due: [(word: WordEntry, due: Date)], new: [WordEntry]) {
+        var seen: Set<String> = []
+        var dueWords: [(word: WordEntry, due: Date)] = []
+        var newWords: [WordEntry] = []
+        for word in deck.words {
+            let id = word.id
+            guard seen.insert(id).inserted else { continue }
+            if let card = cardByWordID[id] {
+                if card.due <= now {
+                    dueWords.append((word, card.due))
+                }
+            } else {
+                newWords.append(word)
+            }
+        }
+        return (dueWords, newWords)
+    }
+}
+
+/// 每次评分后的 FSRS 状态、评分日志和当时的词语释义；旧版本可继续解码前两个字段。
+private struct GradedWordSnapshot: Encodable {
+    let card: Card
+    let log: ReviewLog
+    let word: WordEntry
+}
