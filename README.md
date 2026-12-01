@@ -1,6 +1,6 @@
-# 词隙 WordBar · macOS 菜单栏英语背单词
+# 词隙 WordBar-MacOs · macOS 菜单栏英语背单词
 
-[English](README.en.md) · [下载 macOS 通用版 DMG](https://github.com/guyulong/WordBar/releases/latest)
+[English](README.en.md) · [下载 macOS 通用版 DMG](https://github.com/guyulong/WordBar-MacOs/releases/latest)
 
 词隙是一款离线的 macOS 菜单栏英语背单词应用，适合日常英语学习和大学英语四六级（CET-4 / CET-6）备考。内置英语词汇卡片，支持英美音标与发音、FSRS 间隔复习和单词测验。开始一轮后，英文直接出现在屏幕顶部，点击即可查看释义并评分。
 
@@ -12,7 +12,7 @@
 
 ## 下载和打开
 
-1. 前往 [GitHub Releases](https://github.com/guyulong/WordBar/releases/latest)，下载 `WordBar-*-macOS-universal.dmg`。通用版支持 macOS 13 或更新版本，适用于 Apple 芯片和 Intel Mac。
+1. 前往 [GitHub Releases](https://github.com/guyulong/WordBar-MacOs/releases/latest)，下载 `WordBar-*-macOS-universal.dmg`。通用版支持 macOS 13 或更新版本，适用于 Apple 芯片和 Intel Mac。
 2. 打开 DMG，把「词隙.app」拖到「应用程序」，然后从「应用程序」打开词隙。启动后点击屏幕顶部的书本图标。
 3. 此版本使用 ad hoc 签名，未做 Apple 公证。若 macOS 阻止首次打开，请核对下载来源和同页提供的 `.dmg.sha256` 校验文件。确认信任应用后，可在「系统设置 → 隐私与安全性」选择「仍要打开」。[Apple 的说明](https://support.apple.com/zh-cn/102445)
 
