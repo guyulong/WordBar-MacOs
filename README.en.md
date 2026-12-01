@@ -1,8 +1,8 @@
-# WordBar · 词隙
+# WordBar · English Vocabulary Flashcards for macOS
 
 [简体中文](README.md) · [Download the macOS DMG](https://github.com/guyulong/WordBar/releases/latest)
 
-WordBar is an offline vocabulary trainer for the macOS menu bar. Start a round to see an English word at the top of the screen. Click it to check the meaning and rate your recall.
+WordBar (词隙) is an offline English vocabulary trainer for the macOS menu bar. Learn with English–Chinese flashcards for everyday English and CET-4 or CET-6 exam prep, with FSRS spaced repetition, US and UK pronunciation, and vocabulary quizzes. Start a round to see a word at the top of the screen. Click it to check the meaning and rate your recall.
 
 | See the word and recall its meaning | Click the word to reveal the answer and rate it |
 | :---: | :---: |

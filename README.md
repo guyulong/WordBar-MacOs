@@ -1,8 +1,8 @@
-# 词隙 · WordBar
+# 词隙 WordBar · macOS 菜单栏英语背单词
 
 [English](README.en.md) · [下载 macOS 通用版 DMG](https://github.com/guyulong/WordBar/releases/latest)
 
-词隙是一款离线的 macOS 菜单栏背单词工具。开始一轮后，英文直接出现在屏幕顶部，点一下就能看释义并评分。
+词隙是一款离线的 macOS 菜单栏英语背单词应用，适合日常英语学习和大学英语四六级（CET-4 / CET-6）备考。内置英语词汇卡片，支持英美音标与发音、FSRS 间隔复习和单词测验。开始一轮后，英文直接出现在屏幕顶部，点击即可查看释义并评分。
 
 | 看到英文，先回想词义 | 点击英文，看释义并评分 |
 | :---: | :---: |
