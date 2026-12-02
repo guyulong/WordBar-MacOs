@@ -47,6 +47,51 @@ final class LearningStoreTests: XCTestCase {
         XCTAssertEqual(historyCount, "2")
     }
 
+    /// 首次评分撤销后恢复为新词；撤销后续评分则恢复之前的到期时间，冷启动后结果一致。
+    func testUndoRestoresPreviousScheduleAndActivityAcrossRestart() throws {
+        let word = WordEntry(term: "recall", meaning: "回想")
+        let deck = WordDeck(id: "daily", name: "日常", words: [word])
+        let store = try LearningStore(directory: directory)
+        try store.record(.easy, for: word, now: start)
+        try store.undoLastRating(for: word.id)
+        XCTAssertThrowsError(try store.undoLastRating(for: word.id))
+        XCTAssertEqual(try store.weeklyActivity(now: start).last?.words, 0)
+        XCTAssertEqual(try LearningStore(directory: directory).counts(for: deck, now: start).new, 1)
+
+        try store.record(.again, for: word, now: start)
+        let later = start.addingTimeInterval(24 * 3600)
+        try store.record(.easy, for: word, now: later)
+        XCTAssertEqual(store.counts(for: deck, now: later).due, 0)
+        try store.undoLastRating(for: word.id)
+        for reader in [store, try LearningStore(directory: directory)] {
+            XCTAssertEqual(reader.counts(for: deck, now: later).due, 1)
+            XCTAssertEqual(reader.counts(for: deck, now: later).new, 0)
+            XCTAssertEqual(try reader.weeklyActivity(now: later).last?.words, 0)
+            XCTAssertEqual(try reader.weeklyActivity(now: start).last?.words, 1)
+        }
+    }
+
+    /// 校验数据库拒绝撤销时能重试，另一实例已写入较新评分时保留两条历史。
+    func testUndoFailureAndStaleRatingLeaveHistoryIntact() throws {
+        let word = WordEntry(term: "steady", meaning: "稳定的")
+        let store = try LearningStore(directory: directory)
+        let db = try LearningDatabase(directory: directory)
+        try store.record(.again, for: word, now: start)
+        try db.run("CREATE TRIGGER reject_undo BEFORE DELETE ON reviews BEGIN SELECT RAISE(ABORT, 'test'); END")
+        XCTAssertThrowsError(try store.undoLastRating(for: word.id))
+        try db.run("DROP TRIGGER reject_undo")
+        try store.undoLastRating(for: word.id)
+        try store.record(.again, for: word, now: start)
+        let second = try LearningStore(directory: directory)
+        try second.record(.good, for: word, now: start.addingTimeInterval(600))
+        XCTAssertThrowsError(try store.undoLastRating(for: word.id))
+        var revisions: [String] = []
+        try db.run("SELECT revision FROM reviews ORDER BY revision") { row in
+            revisions.append(String(decoding: try LearningDatabase.data(row, column: 0), as: UTF8.self))
+        }
+        XCTAssertEqual(revisions, ["1", "2"])
+    }
+
     /// 夏令时切换的一周按本地自然日分组；重复评分、未来记录和七天前的词不会多算。
     func testWeeklyActivityCountsDistinctWordsByLocalDateAfterRestart() throws {
         var calendar = Calendar(identifier: .gregorian)

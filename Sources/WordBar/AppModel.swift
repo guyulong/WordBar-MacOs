@@ -12,6 +12,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var roundTotal = 0
     @Published private(set) var completed = 0
     @Published private(set) var isRoundComplete = false
+    @Published private(set) var isRoundPaused = false
+    private(set) var lastRatedWord: WordEntry?
     @Published private(set) var notice: String?
     @Published private(set) var counts = (due: 0, new: 0)
 
@@ -91,6 +93,9 @@ final class AppModel: ObservableObject {
         do {
             try store.savePreferences(prefs)
             let previousLanguage = language
+            if preferences.deckID != store.preferences.deckID {
+                lastRatedWord = nil
+            }
             preferences = store.preferences
             if language != previousLanguage {
                 quizNotice = nil
@@ -126,6 +131,7 @@ final class AppModel: ObservableObject {
             return
         }
         roundWords = queue
+        lastRatedWord = nil
         roundTotal = queue.count
         completed = 0
         isRoundComplete = false
@@ -136,7 +142,7 @@ final class AppModel: ObservableObject {
 
     /// 将当前英文切换为菜单栏释义并停止轮换，待用户对这个词评分。
     func revealInline() {
-        guard !quizIsOpen, let word = current, preferences.inlineMeaning, !preferences.fourGrades, !panelOpen else { return }
+        guard !quizIsOpen, !isRoundPaused, let word = current, preferences.inlineMeaning, !preferences.fourGrades, !panelOpen else { return }
         inlineWordID = word.id
         self.scheduleRotation()
         labelDidChange?()
@@ -144,7 +150,7 @@ final class AppModel: ObservableObject {
 
     /// 给当前展示释义的词评分。菜单栏只接受两档；保存失败时保留原词供重试。
     func rate(_ grade: Grade, wordID: String) {
-        guard !quizIsOpen, let word = current, word.id == wordID else { return }
+        guard !quizIsOpen, !isRoundPaused, let word = current, word.id == wordID else { return }
         if !panelOpen {
             guard inlineWordID == wordID, !preferences.fourGrades, grade == .good || grade == .again else { return }
         }
@@ -155,6 +161,7 @@ final class AppModel: ObservableObject {
             labelDidChange?()
             return
         }
+        lastRatedWord = word
         completed += 1
         queue.removeFirst()
         notice = nil
@@ -169,9 +176,35 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 将本轮最近评分的词放回队首。先恢复本地排程，再回退进度，写入失败时保留重试机会。
+    func undoLastRating() {
+        guard !quizIsOpen, !isRoundPaused, let word = lastRatedWord else { return }
+        do {
+            try store.undoLastRating(for: word.id)
+        } catch {
+            notice = language.text("撤销失败。", "Could not undo your rating. ") + language.errorDescription(error)
+            return
+        }
+        lastRatedWord = nil
+        completed -= 1
+        queue.insert(word, at: 0)
+        isRoundComplete = false
+        notice = nil
+        self.displayFirst()
+        dismissPanel?()
+    }
+
+    /// 暂停时收起释义并停止朗读和轮换，恢复时从同一英文单词重新开始计时。
+    func togglePause() {
+        guard current != nil, !quizIsOpen else { return }
+        isRoundPaused.toggle()
+        self.displayFirst()
+        dismissPanel?()
+    }
+
     /// 手动跳过面板中的单词，让它排到本轮队尾，不写入学习记录。
     func skip(wordID: String) {
-        guard !quizIsOpen, current?.id == wordID, panelOpen else { return }
+        guard !quizIsOpen, !isRoundPaused, current?.id == wordID, panelOpen else { return }
         self.moveToBack()
         dismissPanel?()
     }
@@ -180,6 +213,8 @@ final class AppModel: ObservableObject {
     func end() {
         queue.removeAll()
         roundWords.removeAll()
+        lastRatedWord = nil
+        isRoundPaused = false
         isRoundComplete = false
         notice = language.text("本轮已结束，已评分 \(completed) 个词。", "Round ended. Words rated: \(completed).")
         self.displayFirst()
@@ -216,9 +251,15 @@ final class AppModel: ObservableObject {
         self.scheduleRotation()
     }
 
+    /// 安排计时和执行回调使用同一条件，确保菜单、窗口或手动暂停都能阻止换词。
+    private var canRotate: Bool {
+        preferences.autoRotate && queue.count > 1 && !isRoundPaused && !quizIsOpen
+            && !contextMenuOpen && inlineWordID == nil && !panelOpen && !settingsOpen && !suspended
+    }
+
     /// 到达轮换时间后仅移动队列。已经打开释义时忽略待执行的计时回调。
     func rotateIfReady() {
-        guard !quizIsOpen, !contextMenuOpen, inlineWordID == nil, !panelOpen, !settingsOpen, !suspended, preferences.autoRotate, current != nil else { return }
+        guard canRotate else { return }
         self.moveToBack()
     }
 
@@ -244,7 +285,7 @@ final class AppModel: ObservableObject {
     private func scheduleRotation() {
         timer?.invalidate()
         timer = nil
-        guard !quizIsOpen, !contextMenuOpen, inlineWordID == nil, !panelOpen, !settingsOpen, !suspended, preferences.autoRotate, queue.count > 1 else { return }
+        guard canRotate else { return }
         let next = Timer(timeInterval: TimeInterval(preferences.intervalSeconds), repeats: false) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self, self.timer === timer else { return }
@@ -278,7 +319,7 @@ final class AppModel: ObservableObject {
 
     /// 朗读当前面板中的英文，播放失败时给出系统语音提示，学习进度保持不变。
     func pronounce(_ accent: SpeechAccent, wordID: String) {
-        guard panelOpen, let word = current, word.id == wordID else { return }
+        guard panelOpen, !isRoundPaused, let word = current, word.id == wordID else { return }
         do {
             try speech.speak(word.term, accent: accent)
             notice = nil

@@ -47,6 +47,26 @@ final class ContextMenuTests: XCTestCase {
         model.closeQuiz()
         model.revealInline()
         XCTAssertEqual(model.inlineWordID, "egg")
+        let pause = try XCTUnwrap(second.item(withTitle: "Pause Round"))
+        XCTAssertTrue(app.sendAction(try XCTUnwrap(pause.action), to: pause.target, from: pause))
+        XCTAssertTrue(model.isRoundPaused)
+        XCTAssertEqual(status.toolTip, "Round paused. Click to resume.")
+        let pausedMenu = try self.openContextMenu(at: status)
+        XCTAssertFalse(try XCTUnwrap(pausedMenu.item(withTitle: "Resume Round")).isHidden)
+        try self.click(status, rightButton: false)
+        XCTAssertFalse(model.isRoundPaused)
+        XCTAssertEqual(status.title, "egg")
+        model.revealInline()
+        let good = try XCTUnwrap(self.button(in: status, matching: { $0.identifier?.rawValue == "inlineGood" }))
+        good.performClick(nil)
+        XCTAssertEqual(model.current?.id, "rice")
+        let afterRating = try self.openContextMenu(at: status)
+        let undo = try XCTUnwrap(afterRating.item(withTitle: "Undo Rating for “egg”"))
+        XCTAssertFalse(undo.isHidden)
+        XCTAssertTrue(app.sendAction(try XCTUnwrap(undo.action), to: undo.target, from: undo))
+        XCTAssertEqual(status.title, "egg")
+        XCTAssertEqual(model.completed, 0)
+        model.revealInline()
         let check = try XCTUnwrap(self.button(in: status, matching: { $0.identifier?.rawValue == "inlineGood" }))
         let third = try self.openContextMenu(at: check)
         XCTAssertNotNil(third.item(withTitle: "Quit WordBar"))
@@ -71,17 +91,7 @@ final class ContextMenuTests: XCTestCase {
     }
 
     /// 打开菜单后立即取消跟踪，避免测试向其他应用发送操作。
-    @MainActor private func openContextMenu(at button: NSButton) throws -> NSMenu {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
-        let window = try XCTUnwrap(button.window)
-        let point = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
-        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [],
-                                                     timestamp: ProcessInfo.processInfo.systemUptime,
-                                                     windowNumber: window.windowNumber, context: nil,
-                                                     eventNumber: 1, clickCount: 1, pressure: 1))
-        let up = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseUp, location: point, modifierFlags: [],
-                                                  timestamp: event.timestamp + 0.01, windowNumber: window.windowNumber,
-                                                  context: nil, eventNumber: 2, clickCount: 1, pressure: 0))
+    @MainActor private func openContextMenu(at button: NSButton, file: StaticString = #filePath, line: UInt = #line) throws -> NSMenu {
         let capture = MenuCapture()
         let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification,
                                                              object: nil, queue: nil) { notification in
@@ -92,12 +102,30 @@ final class ContextMenuTests: XCTestCase {
             }
         }
         defer { NotificationCenter.default.removeObserver(observer) }
+        try self.click(button, rightButton: true)
+        return try XCTUnwrap(capture.menu, "右键未显示菜单", file: file, line: line)
+    }
+
+    /// 在测试进程中发送一次完整单击。菜单可能同步消费抬起事件，剩余事件也须派发给窗口。
+    @MainActor private func click(_ button: NSButton, rightButton: Bool) throws {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        let window = try XCTUnwrap(button.window)
+        let point = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+        let down = try XCTUnwrap(NSEvent.mouseEvent(with: rightButton ? .rightMouseDown : .leftMouseDown,
+            location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        let up = try XCTUnwrap(NSEvent.mouseEvent(with: rightButton ? .rightMouseUp : .leftMouseUp,
+            location: point, modifierFlags: [], timestamp: down.timestamp + 0.01,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0))
         NSApp.postEvent(up, atStart: true)
-        NSApp.postEvent(event, atStart: true)
-        let posted = try XCTUnwrap(NSApp.nextEvent(matching: .rightMouseDown, until: Date().addingTimeInterval(1),
-                                                   inMode: .default, dequeue: true))
+        NSApp.postEvent(down, atStart: true)
+        let posted = try XCTUnwrap(NSApp.nextEvent(matching: rightButton ? .rightMouseDown : .leftMouseDown,
+            until: Date().addingTimeInterval(1), inMode: .default, dequeue: true))
         NSApp.sendEvent(posted)
-        return try XCTUnwrap(capture.menu, "右键未显示菜单")
+        if let release = NSApp.nextEvent(matching: rightButton ? .rightMouseUp : .leftMouseUp,
+                                         until: Date(), inMode: .default, dequeue: true) {
+            NSApp.sendEvent(release)
+        }
     }
 }
 

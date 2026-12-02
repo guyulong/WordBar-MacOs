@@ -4,6 +4,92 @@ import WordBarCore
 
 /// 通过应用模型验证从菜单栏打开、评分、换词到重启恢复的完整流程。
 final class SessionTests: XCTestCase {
+    /// 在最后一词完成并触发测验后，关闭测验可撤销该评分，重新评分和下一轮各自只记一次。
+    @MainActor func testUndoFinalFourGradeRatingAfterQuiz() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let word = WordEntry(term: "one", meaning: "一")
+        let next = WordEntry(term: "two", meaning: "二")
+        let deck = WordDeck(id: "daily", name: "日常", words: [word, next])
+        let store = try LearningStore(directory: folder)
+        let model = AppModel(store: store, builtIns: [deck])
+        var prefs = model.preferences
+        prefs.roundSize = 1
+        prefs.fourGrades = true
+        prefs.quizAfterRound = true
+        model.update(prefs)
+        model.dismissPanel = { [weak model] in model?.setPanelOpen(false) }
+        model.start()
+        model.setPanelOpen(true)
+        model.rate(.easy, wordID: word.id)
+        XCTAssertTrue(model.isRoundComplete)
+        XCTAssertTrue(model.quizIsOpen)
+        model.undoLastRating()
+        XCTAssertEqual(model.completed, 1)
+        model.closeQuiz()
+        model.undoLastRating()
+        model.undoLastRating()
+        XCTAssertEqual(model.current, word)
+        XCTAssertFalse(model.isRoundComplete)
+        XCTAssertEqual(model.roundTotal, 1)
+        XCTAssertEqual(model.completed, 0)
+        model.setPanelOpen(true)
+        model.rate(.hard, wordID: word.id)
+        XCTAssertTrue(model.quizIsOpen)
+        model.closeQuiz()
+        XCTAssertEqual(try store.weeklyActivity(now: Date()).last?.words, 1)
+        model.start()
+        model.undoLastRating()
+        XCTAssertEqual(model.current, next)
+        XCTAssertEqual(model.completed, 0)
+        model.end()
+        XCTAssertNil(model.lastRatedWord)
+    }
+
+    /// 手动暂停覆盖轮换计时、设置关闭与系统唤醒；继续后重新计时，保留队列和已评数量。
+    @MainActor func testPauseSurvivesOtherWindowsAndResumesSameWord() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let words = ["one", "two", "three"].map { WordEntry(term: $0, meaning: $0) }
+        let deck = WordDeck(id: "daily", name: "日常", words: words)
+        let model = AppModel(store: try LearningStore(directory: folder), builtIns: [deck])
+        var prefs = model.preferences
+        prefs.intervalSeconds = 1
+        model.update(prefs)
+        model.start()
+        model.revealInline()
+        model.rate(.good, wordID: "one")
+        model.revealInline()
+        model.togglePause()
+        model.setSuspended(true)
+        model.setSuspended(false)
+        model.setSettingsOpen(true)
+        model.setSettingsOpen(false)
+        model.startQuiz(.today)
+        model.closeQuiz()
+        model.revealInline()
+        model.setPanelOpen(true)
+        model.rate(.good, wordID: "two")
+        model.skip(wordID: "two")
+        model.setPanelOpen(false)
+        model.undoLastRating()
+        model.rotateIfReady()
+        RunLoop.main.run(until: Date().addingTimeInterval(1.1))
+        XCTAssertTrue(model.isRoundPaused)
+        XCTAssertNil(model.inlineWordID)
+        XCTAssertEqual(model.current, words[1])
+        XCTAssertEqual(model.completed, 1)
+        model.togglePause()
+        XCTAssertFalse(model.isRoundPaused)
+        XCTAssertEqual(model.current, words[1])
+        let rotated = expectation(description: "继续后恢复轮换")
+        model.labelDidChange = { [weak model] in
+            if model?.current == words[2] { rotated.fulfill() }
+        }
+        wait(for: [rotated], timeout: 3)
+        model.end()
+    }
+
     /// 已打开的卡片不参与自动轮换，陈旧或重复的按钮回调不能写错评分。
     @MainActor func testPendingRotationNeverGradesAnotherCard() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -125,6 +125,8 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
         contextMenu.removeAllItems()
         let commands: [(String, Selector)] = [
             (language.text("查看当前单词", "Show Current Word"), #selector(showCurrentCard)),
+            (language.text("暂停本轮", "Pause Round"), #selector(toggleRoundPause)),
+            (language.text("撤销上次评分", "Undo Last Rating"), #selector(undoRating)),
             (language.text("测验今日所学", "Quiz Today’s Words"), #selector(quizToday)),
             (language.text("测验全部历史", "Quiz All Learned Words"), #selector(quizHistory)),
             (language.text("设置…", "Settings…"), #selector(openMenuSettings))
@@ -138,14 +140,36 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
         quit.target = self
     }
 
-    /// 文本入口被系统收起时，仍可从右键菜单查看当前单词的完整卡片。
+    /// 按本轮状态显示学习操作。撤销入口标出词语，让用户确认要重新评分的对象。
     func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.items.first { $0.action == #selector(showCurrentCard) }?.isHidden = model?.current == nil || model?.quizIsOpen == true
+        guard let model else { return }
+        let studying = model.current != nil && !model.quizIsOpen
+        menu.items.first { $0.action == #selector(showCurrentCard) }?.isHidden = !studying || model.isRoundPaused
+        if let pause = menu.items.first(where: { $0.action == #selector(toggleRoundPause) }) {
+            pause.isHidden = !studying
+            pause.title = model.isRoundPaused ? language.text("继续本轮", "Resume Round") : language.text("暂停本轮", "Pause Round")
+        }
+        if let undo = menu.items.first(where: { $0.action == #selector(undoRating) }) {
+            undo.isHidden = model.lastRatedWord == nil || model.quizIsOpen || model.isRoundPaused
+            if let word = model.lastRatedWord {
+                undo.title = language.text("撤销对「\(word.term)」的评分", "Undo Rating for “\(word.term)”")
+            }
+        }
+    }
+
+    /// 从菜单暂停或继续当前轮次，保留队列与已评词数。
+    @objc private func toggleRoundPause() { model?.togglePause() }
+
+    /// 撤销本轮最后一次评分；存储出错时打开卡片显示原因。
+    @objc private func undoRating() {
+        guard let model, model.lastRatedWord != nil, !model.isRoundPaused, !model.quizIsOpen else { return }
+        model.undoLastRating()
+        if model.notice != nil, !panel.isShown { self.showCard() }
     }
 
     /// 直接展开正在学习的单词，沿用卡片的朗读和评分操作。
     @objc private func showCurrentCard() {
-        guard let model, model.current != nil, !model.quizIsOpen else { return }
+        guard let model, model.current != nil, !model.quizIsOpen, !model.isRoundPaused else { return }
         if !panel.isShown { self.showCard() }
     }
 
@@ -175,7 +199,7 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
         button.alignment = .center
         button.setAccessibilityChildren(nil)
         button.setAccessibilityRole(.menuBarItem)
-        if let model, let word = model.current {
+        if let model, !model.isRoundPaused, let word = model.current {
             if model.inlineWordID == word.id {
                 self.showInlineAnswer(word, in: button, item: item)
                 return
@@ -202,12 +226,14 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
         } else {
             button.title = ""
             textItem?.isVisible = false
-            let icon = NSImage(systemSymbolName: "book.closed", accessibilityDescription: language.text("词隙", "WordBar"))
+            let paused = model?.isRoundPaused == true
+            let title = paused ? language.text("本轮已暂停，点击继续", "Round paused. Click to resume.") : language.text("词隙", "WordBar")
+            let icon = NSImage(systemSymbolName: paused ? "pause.circle" : "book.closed", accessibilityDescription: title)
             icon?.isTemplate = true
             button.image = icon
             item.length = NSStatusItem.squareLength
-            button.toolTip = language.text("词隙 · 菜单栏背单词", "WordBar · Menu bar vocabulary")
-            button.setAccessibilityLabel(language.text("词隙", "WordBar"))
+            button.toolTip = paused ? title : language.text("词隙 · 菜单栏背单词", "WordBar · Menu bar vocabulary")
+            button.setAccessibilityLabel(title)
         }
     }
 
@@ -345,6 +371,10 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
         guard let model else { return }
         if model.quizIsOpen {
             self.showQuizWindow()
+            return
+        }
+        if model.isRoundPaused {
+            model.togglePause()
             return
         }
         if panel.isShown {

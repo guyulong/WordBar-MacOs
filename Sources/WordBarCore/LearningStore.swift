@@ -15,6 +15,7 @@ public final class LearningStore {
     public private(set) var importedDecks: [WordDeck] = []
     private let database: LearningDatabase
     private var cardByWordID: [String: Card] = [:]
+    private var lastRating: (wordID: String, revision: Int, payload: String, previousCard: Card?)?
     private let scheduler = FSRS(parameters: .init(w: FSRSDefaults.defaultWv6))
 
     /// 从指定目录恢复设置、个人词库与每词最后一次评分后的卡片状态。
@@ -136,7 +137,27 @@ public final class LearningStore {
             "INSERT INTO reviews(word_id, revision, payload) VALUES (?, ?, ?)",
             [word.id, String(result.card.reps), json]
         )
+        lastRating = (word.id, result.card.reps, json, cardByWordID[word.id])
         cardByWordID[word.id] = result.card
+    }
+
+    /// 撤销本次运行中刚保存的指定词评分。成功后恢复原卡片，首次评分则恢复为新词。
+    public func undoLastRating(for wordID: String) throws {
+        let unavailable = AppTextError("这次评分已变更，无法撤销。", "This rating has changed and can no longer be undone.")
+        guard let rating = lastRating, rating.wordID == wordID else { throw unavailable }
+        var removed = false
+        // 同时核对记录内容和最新版本，避免覆盖另一实例刚写入的学习进度。
+        try database.run("""
+            DELETE FROM reviews
+            WHERE word_id = ? AND revision = ? AND payload = ?
+              AND revision = (SELECT MAX(revision) FROM reviews WHERE word_id = ?)
+            RETURNING revision
+            """, [wordID, String(rating.revision), rating.payload, wordID]) { _ in
+            removed = true
+        }
+        guard removed else { throw unavailable }
+        cardByWordID[wordID] = rating.previousCard
+        lastRating = nil
     }
 
     /// 从指定范围抽取至多 limit 道不同词的题目，完整词库仅用于补充释义与干扰项。
