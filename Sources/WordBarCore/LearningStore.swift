@@ -9,6 +9,14 @@ public struct DailyStudyCount: Identifiable {
     public var id: Date { day }
 }
 
+/// 开始本轮时的词义、学习顺序和各词已有评分次数。历史评分本身仍由复习表保存。
+public struct StudyRound: Codable {
+    public let deckID: String
+    public let deckName: String
+    public fileprivate(set) var words: [WordEntry]
+    fileprivate let initialReviews: [String: Int]
+}
+
 /// 管理本机词库、设置和复习进度；界面在主线程顺序提交学习操作。
 public final class LearningStore {
     public private(set) var preferences = Preferences()
@@ -117,6 +125,61 @@ public final class LearningStore {
             }
         }
         return result
+    }
+
+    /// 从当前可学词构建并保存本轮。空词库返回空值，沿用已有轮次记录。
+    public func beginRound(for deck: WordDeck, now: Date) throws -> StudyRound? {
+        let words = self.round(for: deck, now: now)
+        guard !words.isEmpty else { return nil }
+        var initialReviews: [String: Int] = [:]
+        for word in words {
+            initialReviews[word.id] = cardByWordID[word.id]?.reps ?? 0
+        }
+        let round = StudyRound(deckID: deck.id, deckName: deck.name, words: words, initialReviews: initialReviews)
+        try self.saveRound(round)
+        return round
+    }
+
+    /// 冷启动时读取上轮快照。只要全组已经评完，就直接回到普通的开始面板。
+    public func unfinishedRound() throws -> StudyRound? {
+        var unfinished: StudyRound?
+        try database.run("SELECT payload FROM study_round WHERE id = 1") { row in
+            let round = try JSONDecoder().decode(StudyRound.self, from: LearningDatabase.data(row, column: 0))
+            if !self.remainingWords(in: round).isEmpty { unfinished = round }
+        }
+        return unfinished
+    }
+
+    /// 按保存顺序返回仍待评分的词。评分和撤销各自只需提交原来的单次写入，崩溃后也能还原进度。
+    public func remainingWords(in round: StudyRound) -> [WordEntry] {
+        round.words.filter { word in
+            let reviews = cardByWordID[word.id]?.reps ?? 0
+            return reviews == round.initialReviews[word.id]
+        }
+    }
+
+    /// 把指定的当前词移到整组末尾，成功保存后才将新顺序交给菜单栏。
+    public func deferWord(_ word: WordEntry, in round: StudyRound) throws -> StudyRound {
+        var updated = round
+        guard let index = updated.words.firstIndex(of: word) else { return round }
+        updated.words.remove(at: index)
+        updated.words.append(word)
+        try self.saveRound(updated)
+        return updated
+    }
+
+    /// 用户主动结束本轮时移除续学入口，保留每个词已经提交的评分历史。
+    public func endRound() throws {
+        try database.run("DELETE FROM study_round WHERE id = 1")
+    }
+
+    /// 用一条写入替换整轮快照，开新轮和换词中断时都保留最近一次完整顺序。
+    private func saveRound(_ round: StudyRound) throws {
+        let json = String(decoding: try JSONEncoder().encode(round), as: UTF8.self)
+        try database.run("""
+            INSERT INTO study_round(id, payload) VALUES (1, ?)
+            ON CONFLICT(id) DO UPDATE SET payload = excluded.payload
+            """, [json])
     }
 
     /// 用当前词、评级和提交时间计算新卡片；完整的评分和卡片在同一次写入中生效。

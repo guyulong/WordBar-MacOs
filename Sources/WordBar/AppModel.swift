@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import WordBarCore
 
-/// 管理当前学习轮次。词库与评分由持久层保存，菜单栏只持有这一次的待学顺序。
+/// 管理菜单栏学习轮次，启动时先让用户选择是否继续上次保存的进度。
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var preferences: Preferences
@@ -13,6 +13,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var completed = 0
     @Published private(set) var isRoundComplete = false
     @Published private(set) var isRoundPaused = false
+    @Published private(set) var hasSavedRound = false
     private(set) var lastRatedWord: WordEntry?
     @Published private(set) var notice: String?
     @Published private(set) var counts = (due: 0, new: 0)
@@ -47,8 +48,8 @@ final class AppModel: ObservableObject {
     private let store: LearningStore
     private let builtIns: [WordDeck]
     private let speech = SpeechPlayer()
-    private var queue: [WordEntry] = []
-    private var roundWords: [WordEntry] = []
+    private var studyRound: StudyRound?
+    private var roundWords: [WordEntry] { studyRound?.words ?? [] }
     private var timer: Timer?
     private var panelOpen = false
     private var settingsOpen = false
@@ -56,7 +57,11 @@ final class AppModel: ObservableObject {
     private var suspended = false
 
     var selectedDeck: WordDeck? {
-        decks.first { $0.id == preferences.deckID } ?? decks.first
+        if let studyRound, hasSavedRound || current != nil {
+            return decks.first { $0.id == studyRound.deckID }
+                ?? WordDeck(id: studyRound.deckID, name: studyRound.deckName, words: studyRound.words)
+        }
+        return decks.first { $0.id == preferences.deckID } ?? decks.first
     }
 
     /// 接入已经打开的本地数据库与内置词库，首次打开时只显示空闲入口。
@@ -65,6 +70,16 @@ final class AppModel: ObservableObject {
         self.builtIns = builtIns
         self.decks = builtIns + store.importedDecks
         self.preferences = store.preferences
+        do {
+            if let saved = try store.unfinishedRound() {
+                studyRound = saved
+                roundTotal = saved.words.count
+                completed = roundTotal - store.remainingWords(in: saved).count
+                hasSavedRound = true
+            }
+        } catch {
+            notice = language.text("无法读取上轮进度。", "Could not load the last round. ") + language.errorDescription(error)
+        }
         self.refreshCounts()
     }
 
@@ -115,7 +130,7 @@ final class AppModel: ObservableObject {
 
     /// 切换下轮使用的词库，当前学习轮次保持同一组词。
     func selectDeck(_ id: String) {
-        guard current == nil, decks.contains(where: { $0.id == id }) else { return }
+        guard current == nil, !hasSavedRound, decks.contains(where: { $0.id == id }) else { return }
         var prefs = preferences
         prefs.deckID = id
         self.update(prefs)
@@ -123,18 +138,31 @@ final class AppModel: ObservableObject {
 
     /// 从到期词和新词中取出本轮队列，将第一个词显示在菜单栏。
     func start() {
-        guard !quizIsOpen, current == nil, let deck = selectedDeck else { return }
-        queue = store.round(for: deck, now: Date())
-        guard !queue.isEmpty else {
-            self.refreshCounts()
-            notice = language.text("这个词库暂时没有待学单词。", "There are no words due or new in this deck.")
+        guard !quizIsOpen, !hasSavedRound, current == nil, let deck = selectedDeck else { return }
+        do {
+            guard let round = try store.beginRound(for: deck, now: Date()) else {
+                self.refreshCounts()
+                notice = language.text("这个词库暂时没有待学单词。", "There are no words due or new in this deck.")
+                return
+            }
+            studyRound = round
+        } catch {
+            notice = language.text("未能开始本轮。", "Could not start this round. ") + language.errorDescription(error)
             return
         }
-        roundWords = queue
         lastRatedWord = nil
-        roundTotal = queue.count
+        roundTotal = roundWords.count
         completed = 0
         isRoundComplete = false
+        notice = nil
+        self.displayFirst()
+        dismissPanel?()
+    }
+
+    /// 用户确认继续后才展示原词并启动计时，直接沿用上轮的词义和顺序。
+    func resumeSavedRound() {
+        guard hasSavedRound, !quizIsOpen else { return }
+        hasSavedRound = false
         notice = nil
         self.displayFirst()
         dismissPanel?()
@@ -163,9 +191,8 @@ final class AppModel: ObservableObject {
         }
         lastRatedWord = word
         completed += 1
-        queue.removeFirst()
         notice = nil
-        isRoundComplete = queue.isEmpty
+        isRoundComplete = completed == roundTotal
         if isRoundComplete {
             notice = language.text("本轮完成，已复习 \(completed) 个词。", "Round complete. Words reviewed: \(completed).")
         }
@@ -187,7 +214,6 @@ final class AppModel: ObservableObject {
         }
         lastRatedWord = nil
         completed -= 1
-        queue.insert(word, at: 0)
         isRoundComplete = false
         notice = nil
         self.displayFirst()
@@ -205,20 +231,31 @@ final class AppModel: ObservableObject {
     /// 手动跳过面板中的单词，让它排到本轮队尾，不写入学习记录。
     func skip(wordID: String) {
         guard !quizIsOpen, !isRoundPaused, current?.id == wordID, panelOpen else { return }
-        self.moveToBack()
-        dismissPanel?()
+        if self.moveToBack() { dismissPanel?() }
     }
 
     /// 停止本轮或确认结束，清除临时队列与轮后操作，已提交的评分仍保存在本地。
     func end() {
-        queue.removeAll()
-        roundWords.removeAll()
+        do {
+            try store.endRound()
+        } catch {
+            notice = language.text("未能结束本轮。", "Could not end this round. ") + language.errorDescription(error)
+            return
+        }
+        let wasAwaitingResume = hasSavedRound
+        studyRound = nil
+        hasSavedRound = false
         lastRatedWord = nil
         isRoundPaused = false
         isRoundComplete = false
         notice = language.text("本轮已结束，已评分 \(completed) 个词。", "Round ended. Words rated: \(completed).")
         self.displayFirst()
-        dismissPanel?()
+        if wasAwaitingResume {
+            notice = nil
+            self.refreshCounts()
+        } else {
+            dismissPanel?()
+        }
     }
 
     /// 显示释义或设置时暂停计时，退出面板后重新给当前词完整的展示时间。
@@ -253,7 +290,7 @@ final class AppModel: ObservableObject {
 
     /// 安排计时和执行回调使用同一条件，确保菜单、窗口或手动暂停都能阻止换词。
     private var canRotate: Bool {
-        preferences.autoRotate && queue.count > 1 && !isRoundPaused && !quizIsOpen
+        preferences.autoRotate && current != nil && roundTotal - completed > 1 && !isRoundPaused && !quizIsOpen
             && !contextMenuOpen && inlineWordID == nil && !panelOpen && !settingsOpen && !suspended
     }
 
@@ -264,19 +301,26 @@ final class AppModel: ObservableObject {
     }
 
     /// 将当前词移动到队尾。最后只剩一个词时保留它等待评分。
-    private func moveToBack() {
-        if queue.count > 1 {
-            let skipped = queue.removeFirst()
-            queue.append(skipped)
+    @discardableResult private func moveToBack() -> Bool {
+        guard let studyRound, let current else { return false }
+        if roundTotal - completed > 1 {
+            do {
+                self.studyRound = try store.deferWord(current, in: studyRound)
+            } catch {
+                notice = language.text("换词顺序未保存。", "Could not save the word order. ") + language.errorDescription(error)
+                self.scheduleRotation()
+                return false
+            }
         }
         self.displayFirst()
+        return true
     }
 
     /// 同步菜单栏标题与当前卡片，按最新窗口状态重置轮换。
     private func displayFirst() {
         speech.stop()
         inlineWordID = nil
-        current = queue.first
+        current = studyRound.flatMap { store.remainingWords(in: $0).first }
         labelDidChange?()
         self.scheduleRotation()
     }
@@ -306,7 +350,7 @@ final class AppModel: ObservableObject {
             let deck = try Vocabulary.parse(Data(contentsOf: url), fileName: url.lastPathComponent)
             try store.saveImportedDeck(deck)
             decks = builtIns + store.importedDecks
-            if current == nil {
+            if current == nil, !hasSavedRound {
                 self.selectDeck(deck.id)
                 guard preferences.deckID == deck.id else { return }
             }
@@ -414,6 +458,6 @@ final class AppModel: ObservableObject {
     /// 打开系统文件选择器，选择双列词表。
     func importFile() { requestImport?() }
 
-    /// 已提交的评分已落盘，退出时结束当前学习轮次。
+    /// 评分和队列在操作时已保存，普通退出与系统关机都可从同一位置继续。
     func quit() { NSApp.terminate(nil) }
 }

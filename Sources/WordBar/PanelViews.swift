@@ -67,6 +67,8 @@ struct PanelView: View {
             }
             if let word = model.current {
                 studyCard(word)
+            } else if model.hasSavedRound {
+                resumeContent
             } else {
                 idleContent
             }
@@ -78,6 +80,41 @@ struct PanelView: View {
         .frame(width: size.width, height: size.height)
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in model.refreshActivity() }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in model.refreshActivity() }
+    }
+
+    /// 上次留有进度时，展示原词库和已评数量；用户可以接着学，也可以结束后重新选库。
+    private var resumeContent: some View {
+        let text = model.language.text
+        let progress = text("已评 \(model.completed) / \(model.roundTotal) 词", "\(model.completed) of \(model.roundTotal) words rated")
+        return VStack(alignment: .leading, spacing: 12) {
+            activityCard
+            HStack {
+                Text(model.selectedDeck.map { model.language.deckName($0) } ?? "")
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer()
+                Text(progress).font(.callout).foregroundStyle(.secondary)
+            }
+            ProgressView(value: Double(model.completed), total: Double(model.roundTotal))
+                .tint(.wordBarInk)
+                .accessibilityLabel(progress)
+            Spacer(minLength: 0)
+            Button(action: model.resumeSavedRound) {
+                Label(text("继续上轮", "Resume last round"), systemImage: "play.fill")
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity, minHeight: 23)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.wordBarFill)
+            .controlSize(.large)
+            .keyboardShortcut(.defaultAction)
+            .accessibilityIdentifier("resumeSavedRound")
+            Button(text("结束上轮", "End last round"), action: model.end)
+                .buttonStyle(.plain)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("endSavedRound")
+        }
     }
 
     private var idleContent: some View {

@@ -321,6 +321,7 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
     @objc private func endCompletedRound(_ sender: NSButton) {
         guard let model, model.isRoundComplete, !model.quizIsOpen, let inlineControls, sender.isDescendant(of: inlineControls) else { return }
         model.end()
+        if model.isRoundComplete, !panel.isShown { self.showCard() }
     }
 
     /// 创建一个真实的状态栏按钮，勾和叉可分别响应鼠标及辅助功能操作。

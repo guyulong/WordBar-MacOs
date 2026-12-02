@@ -6,6 +6,58 @@ import WordBarCore
 
 /// 在独立测试进程内通过 AppKit 控件操作真实弹层，学习记录只写临时目录。
 final class MenuPanelTests: XCTestCase {
+    /// 冷启动后通过真实菜单栏打开续学面板，分别操作继续和结束，核对两种语言及剩余词数。
+    @MainActor func testColdLaunchOffersResumeOrEndInPanel() throws {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        try XCTSkipUnless(session?[kCGSessionOnConsoleKey as String] as? Bool == true && !NSScreen.screens.isEmpty,
+                          "此测试需要已登录的 macOS 桌面。")
+        let app = NSApplication.shared
+        let policy = app.activationPolicy()
+        _ = app.setActivationPolicy(.accessory)
+        defer { _ = app.setActivationPolicy(policy) }
+        app.finishLaunching()
+        var windows: CFTypeRef?
+        _ = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXWindowsAttribute as CFString, &windows)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let deck = WordDeck(id: "daily", name: "日常", words: [WordEntry(term: "one", meaning: "一"), WordEntry(term: "two", meaning: "二")])
+        let original = AppModel(store: try LearningStore(directory: folder), builtIns: [deck])
+        original.start()
+        original.revealInline()
+        original.rate(.good, wordID: "one")
+        for language in [AppLanguage.chinese, .english] {
+            let model = AppModel(store: try LearningStore(directory: folder), builtIns: [deck])
+            var prefs = model.preferences
+            prefs.language = language
+            model.update(prefs)
+            let host = WordBarDelegate()
+            host.attach(model)
+            self.flushUI()
+            let button = try XCTUnwrap(app.windows.compactMap { window in
+                window.contentView.flatMap { self.statusButton(in: $0, target: host) }
+            }.first)
+            XCTAssertEqual(button.title, "")
+            XCTAssertNotNil(button.image)
+            XCTAssertTrue(model.hasSavedRound)
+            try self.clickAtCenter(of: button)
+            XCTAssertTrue(self.hasOpenPopover)
+            XCTAssertNotNil(try self.control(named: language.text("已评 1 / 2 词", "1 of 2 words rated")))
+            let action = try self.control(named: language == .chinese ? "resumeSavedRound" : "endSavedRound")
+            XCTAssertTrue(action.accessibilityPerformPress?() == true)
+            self.flushUI()
+            if language == .chinese {
+                XCTAssertEqual(button.title, "two")
+                XCTAssertFalse(self.hasOpenPopover)
+            } else {
+                XCTAssertNotNil(try self.control(named: "startRound"))
+                XCTAssertEqual(model.counts.new, 1)
+                XCTAssertNil(try LearningStore(directory: folder).unfinishedRound())
+                button.performClick(nil)
+            }
+            withExtendedLifetime(host) {}
+        }
+    }
+
     /// 离屏装载真实测验控件，验证切换语言、原文展示、错误反馈和成绩页之间的点击流程。
     @MainActor func testQuizWindowChangesLanguageAndRevealsCorrectAnswer() throws {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]

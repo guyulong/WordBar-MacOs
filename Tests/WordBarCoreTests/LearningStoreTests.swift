@@ -19,6 +19,71 @@ final class LearningStoreTests: XCTestCase {
         try super.tearDownWithError()
     }
 
+    /// 评分与撤销通过历史次数决定待学词，重新打开时仍按上次换词后的顺序呈现。
+    func testUnfinishedRoundFollowsCommittedRatingsAndUndo() throws {
+        let words = ["first", "second", "last"].map { WordEntry(term: $0, meaning: $0) }
+        let deck = WordDeck(id: "test", name: "测试词库", words: words)
+        let store = try LearningStore(directory: directory)
+        XCTAssertNil(try store.unfinishedRound())
+        let round = try XCTUnwrap(store.beginRound(for: deck, now: start))
+        try store.record(.again, for: words[0], now: start)
+        _ = try store.deferWord(words[1], in: round)
+        try store.undoLastRating(for: words[0].id)
+        let reopened = try LearningStore(directory: directory)
+        let saved = try XCTUnwrap(reopened.unfinishedRound())
+        XCTAssertEqual(reopened.remainingWords(in: saved), [words[0], words[2], words[1]])
+        try reopened.record(.good, for: words[0], now: start)
+        try reopened.endRound()
+        let ended = try LearningStore(directory: directory)
+        XCTAssertNil(try ended.unfinishedRound())
+        XCTAssertEqual(ended.counts(for: deck, now: start).new, 2)
+    }
+
+    /// 写入被拒时原顺序和评分仍可恢复，重试成功后只留下新的顺序。
+    func testRoundWriteFailurePreservesLastSavedPosition() throws {
+        let words = ["one", "two"].map { WordEntry(term: $0, meaning: $0) }
+        let deck = WordDeck(id: "test", name: "测试", words: words)
+        let store = try LearningStore(directory: directory)
+        let round = try XCTUnwrap(store.beginRound(for: deck, now: start))
+        let db = try LearningDatabase(directory: directory)
+        try db.run("CREATE TRIGGER reject_round BEFORE UPDATE ON study_round BEGIN SELECT RAISE(ABORT, 'test'); END")
+        XCTAssertThrowsError(try store.deferWord(words[0], in: round))
+        XCTAssertEqual(try LearningStore(directory: directory).unfinishedRound()?.words, words)
+        try db.run("DROP TRIGGER reject_round")
+        _ = try store.deferWord(words[0], in: round)
+        XCTAssertEqual(try LearningStore(directory: directory).unfinishedRound()?.words, [words[1], words[0]])
+        try db.run("CREATE TRIGGER reject_end BEFORE DELETE ON study_round BEGIN SELECT RAISE(ABORT, 'test'); END")
+        XCTAssertThrowsError(try store.endRound())
+        XCTAssertEqual(try LearningStore(directory: directory).unfinishedRound()?.words, [words[1], words[0]])
+        try db.run("DROP TRIGGER reject_end")
+        try store.endRound()
+        XCTAssertNil(try LearningStore(directory: directory).unfinishedRound())
+    }
+
+    /// 用没有轮次表的旧版数据库验证升级，保留个人词库、语言设置和评分，不拼凑不存在的队列。
+    func testUpgradeAddsRoundStorageAlongsideExistingHistory() throws {
+        let words = ["one", "two"].map { WordEntry(term: $0, meaning: $0) }
+        let deck = WordDeck(id: "personal", name: "我的词表", words: words)
+        do {
+            let store = try LearningStore(directory: directory)
+            try store.saveImportedDeck(deck)
+            var prefs = store.preferences
+            prefs.deckID = deck.id
+            prefs.language = .english
+            try store.savePreferences(prefs)
+            try store.record(.easy, for: words[0], now: start)
+            try LearningDatabase(directory: directory).run("DROP TABLE study_round")
+        }
+        let upgraded = try LearningStore(directory: directory)
+        XCTAssertNil(try upgraded.unfinishedRound())
+        XCTAssertEqual(upgraded.importedDecks, [deck])
+        XCTAssertEqual(upgraded.preferences.deckID, deck.id)
+        XCTAssertEqual(upgraded.preferences.language, .english)
+        XCTAssertEqual(try upgraded.weeklyActivity(now: start).last?.words, 1)
+        XCTAssertEqual(try upgraded.beginRound(for: deck, now: start)?.words, [words[1]])
+        XCTAssertEqual(try LearningStore(directory: directory).unfinishedRound()?.words, [words[1]])
+    }
+
     /// 同一词的两次评分保留两段历史；第二次答对后按成熟度延长间隔。
     func testReviewScheduleAndHistorySurviveRestart() throws {
         let word = WordEntry(term: "glimpse", meaning: "一瞥")

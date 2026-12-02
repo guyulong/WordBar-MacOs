@@ -22,6 +22,7 @@ final class LearningDatabase {
         // 设置和导入词表各自独立保存，评分以词语和复习次数为唯一键。
         try self.run("CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)")
         try self.run("CREATE TABLE IF NOT EXISTS decks (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+        try self.run("CREATE TABLE IF NOT EXISTS study_round (id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL)")
         try self.run("""
             CREATE TABLE IF NOT EXISTS reviews (
                 word_id TEXT NOT NULL,

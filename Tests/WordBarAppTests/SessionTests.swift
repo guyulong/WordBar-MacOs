@@ -4,6 +4,58 @@ import WordBarCore
 
 /// 通过应用模型验证从菜单栏打开、评分、换词到重启恢复的完整流程。
 final class SessionTests: XCTestCase {
+    /// 重新打开数据库后先等待用户继续，保留轮换和跳词顺序，即使词库或下轮词数已经变化。
+    @MainActor func testResumeAfterRestartKeepsOrderProgressAndFullRoundQuiz() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let words = ["one", "two", "three", "four"].map { WordEntry(term: $0, meaning: "旧词义 " + $0) }
+        let deck = WordDeck(id: "daily", name: "日常", words: words)
+        do {
+            let store = try LearningStore(directory: folder)
+            try store.record(.again, for: words[0], now: Date().addingTimeInterval(-86400))
+            let first = AppModel(store: store, builtIns: [deck])
+            first.start()
+            first.revealInline()
+            first.rate(.again, wordID: "one")
+            first.setPanelOpen(true)
+            first.skip(wordID: "two")
+            first.setPanelOpen(false)
+            first.rotateIfReady()
+            XCTAssertEqual(first.current, words[3])
+            first.revealInline()
+            first.togglePause()
+            var prefs = first.preferences
+            prefs.roundSize = 1
+            prefs.quizAfterRound = true
+            first.update(prefs)
+        }
+        let revised = WordDeck(id: deck.id, name: deck.name, words: [WordEntry(term: "new", meaning: "新的")])
+        let store = try LearningStore(directory: folder)
+        let next = AppModel(store: store, builtIns: [revised])
+        XCTAssertTrue(next.hasSavedRound)
+        XCTAssertNil(next.current)
+        XCTAssertEqual(next.completed, 1)
+        XCTAssertEqual(next.roundTotal, 4)
+        next.rotateIfReady()
+        next.start()
+        next.startQuiz(.today)
+        next.resumeSavedRound()
+        XCTAssertNil(next.current)
+        next.closeQuiz()
+        next.resumeSavedRound()
+        XCTAssertFalse(next.isRoundPaused)
+        XCTAssertNil(next.inlineWordID)
+        for word in [words[3], words[1], words[2]] {
+            XCTAssertEqual(next.current, word)
+            next.revealInline()
+            next.rate(.good, wordID: word.id)
+        }
+        XCTAssertTrue(next.isRoundComplete)
+        XCTAssertEqual(Set(next.quizQuestions.map { $0.word.id }), Set(words.map(\.id)))
+        XCTAssertEqual(try store.weeklyActivity(now: Date()).last?.words, 4)
+        XCTAssertFalse(try AppModel(store: LearningStore(directory: folder), builtIns: [revised]).hasSavedRound)
+    }
+
     /// 在最后一词完成并触发测验后，关闭测验可撤销该评分，重新评分和下一轮各自只记一次。
     @MainActor func testUndoFinalFourGradeRatingAfterQuiz() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

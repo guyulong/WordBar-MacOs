@@ -24,7 +24,8 @@ The release page also offers a ZIP. Unzip it and move the app to Applications.
 - **Two-way quizzes.** Right-click to quiz today’s words or all studied words. Questions mix word-to-meaning and meaning-to-word prompts, with priority for words you have repeatedly forgotten. Answers are saved separately.
 - **Menu bar controls.** The right-click menu also opens Settings or quits WordBar. In the full card, use keys 1–2 or 1–4 to rate the word and → to see it later.
 - **Correct a rating.** Right-click and choose **Undo Rating for “word”** to bring the last rated word back and rate it again. This works with both rating scales, even after the last word until you continue or end the round. Close any open quiz first.
-- **Take a break.** Right-click and choose **Pause Round**. Click the pause icon to resume at the same English word, with the queue and progress preserved. Quitting the app ends the round and keeps your saved ratings.
+- **Take a break.** Right-click and choose **Pause Round**. Click the pause icon to resume at the same English word.
+- **Resume after quitting (1.5.0).** If you left words unrated, click the book icon after relaunching to see the previous deck and how many words you rated. Choose **Resume last round** to pick up at the same English word. The queue includes any changes from skips or timed rotation. **End last round** lets you choose a deck again and keeps your ratings. This applies to rounds started after upgrading.
 
 <p>
   <img src="docs/images/study-card.png" alt="A WordBar study card with US and UK IPA, a Chinese definition, and rating buttons" width="315">
