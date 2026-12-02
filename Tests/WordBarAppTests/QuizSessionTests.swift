@@ -21,6 +21,7 @@ final class QuizSessionTests: XCTestCase {
         model.presentQuiz = { opened += 1 }
         model.start()
         model.end()
+        XCTAssertFalse(model.isRoundComplete)
         XCTAssertEqual(opened, 0)
         model.start()
         for _ in 0..<2 {
@@ -29,6 +30,7 @@ final class QuizSessionTests: XCTestCase {
             model.rate(.good, wordID: id)
         }
         XCTAssertEqual(opened, 1)
+        XCTAssertTrue(model.isRoundComplete)
         XCTAssertEqual(model.quizScope, .round)
         XCTAssertEqual(Set(model.quizQuestions.map { $0.word.id }), ["one", "two"])
         let q = try XCTUnwrap(model.quizQuestions.first)
@@ -50,6 +52,10 @@ final class QuizSessionTests: XCTestCase {
         XCTAssertEqual(model.quizCorrectCount, 1)
         model.closeQuiz()
         XCTAssertFalse(model.quizIsOpen)
+        XCTAssertTrue(model.isRoundComplete)
+        model.start()
+        XCTAssertEqual(model.current?.id, "three")
+        XCTAssertFalse(model.isRoundComplete)
         let reopened = try LearningStore(directory: folder)
         XCTAssertEqual(reopened.preferences.language, .english)
         XCTAssertEqual(reopened.counts(for: deck, now: Date()).new, 1)

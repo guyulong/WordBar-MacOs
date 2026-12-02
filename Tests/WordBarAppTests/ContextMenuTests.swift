@@ -30,12 +30,14 @@ final class ContextMenuTests: XCTestCase {
         let first = try self.openContextMenu(at: status)
         XCTAssertNotNil(first.item(withTitle: "退出词隙")?.action)
         XCTAssertNotNil(first.item(withTitle: "测验今日所学"))
+        XCTAssertTrue(try XCTUnwrap(first.item(withTitle: "查看当前单词")).isHidden)
 
         var settings = model.preferences
         settings.language = .english
         model.update(settings)
         model.start()
         let second = try self.openContextMenu(at: status)
+        XCTAssertFalse(try XCTUnwrap(second.item(withTitle: "Show Current Word")).isHidden)
         let quit = try XCTUnwrap(second.item(withTitle: "Quit WordBar"))
         XCTAssertTrue(quit.target === host)
         XCTAssertEqual(quit.keyEquivalent, "q")

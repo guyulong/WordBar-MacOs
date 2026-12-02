@@ -11,6 +11,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var inlineWordID: String?
     @Published private(set) var roundTotal = 0
     @Published private(set) var completed = 0
+    @Published private(set) var isRoundComplete = false
     @Published private(set) var notice: String?
     @Published private(set) var counts = (due: 0, new: 0)
 
@@ -106,6 +107,7 @@ final class AppModel: ObservableObject {
         roundWords = queue
         roundTotal = queue.count
         completed = 0
+        isRoundComplete = false
         notice = nil
         self.displayFirst()
         dismissPanel?()
@@ -135,12 +137,13 @@ final class AppModel: ObservableObject {
         completed += 1
         queue.removeFirst()
         notice = nil
-        if queue.isEmpty {
+        isRoundComplete = queue.isEmpty
+        if isRoundComplete {
             notice = language.text("本轮完成，已复习 \(completed) 个词。", "Round complete. Words reviewed: \(completed).")
         }
         self.displayFirst()
         dismissPanel?()
-        if queue.isEmpty, preferences.quizAfterRound {
+        if isRoundComplete, preferences.quizAfterRound {
             self.startQuiz(.round)
         }
     }
@@ -152,10 +155,11 @@ final class AppModel: ObservableObject {
         dismissPanel?()
     }
 
-    /// 提前结束，只清除临时队列，已经提交的评分仍保存在本地。
+    /// 停止本轮或确认结束，清除临时队列与轮后操作，已提交的评分仍保存在本地。
     func end() {
         queue.removeAll()
         roundWords.removeAll()
+        isRoundComplete = false
         notice = language.text("本轮已结束，已评分 \(completed) 个词。", "Round ended. Words rated: \(completed).")
         self.displayFirst()
         dismissPanel?()
@@ -268,6 +272,7 @@ final class AppModel: ObservableObject {
             return
         }
         quizIsOpen = true
+        if isRoundComplete { labelDidChange?() }
         self.scheduleRotation()
         dismissPanel?()
         quizScope = scope
@@ -318,6 +323,7 @@ final class AppModel: ObservableObject {
     func quizWindowClosed() {
         guard quizIsOpen else { return }
         quizIsOpen = false
+        if isRoundComplete { labelDidChange?() }
         self.scheduleRotation()
     }
 

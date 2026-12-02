@@ -55,7 +55,7 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertFalse(model.quizIsOpen)
     }
 
-    /// 两档原位评分、点释义展开、关闭原位模式及四档快捷键经过真实菜单栏控件。
+    /// 通过真实菜单栏控件验证原位评分、卡片快捷键以及轮后继续或结束。
     @MainActor func testStatusItemOpensPanelAndRatesWords() throws {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         try XCTSkipUnless(session?[kCGSessionOnConsoleKey as String] as? Bool == true && !NSScreen.screens.isEmpty,
@@ -74,9 +74,13 @@ final class MenuPanelTests: XCTestCase {
             WordEntry(term: "glimpse", meaning: "一瞥"),
             WordEntry(term: "steady", meaning: "稳定的"),
             WordEntry(term: "narrow", meaning: "狭窄的"),
-            WordEntry(term: "patient", meaning: "耐心的")
+            WordEntry(term: "patient", meaning: "耐心的"),
+            WordEntry(term: "bright", meaning: "明亮的")
         ])
         let model = AppModel(store: try LearningStore(directory: folder), builtIns: [deck])
+        var settings = model.preferences
+        settings.roundSize = 4
+        model.update(settings)
         let host = WordBarDelegate()
         host.attach(model)
         let button = try XCTUnwrap(app.windows.compactMap { window -> NSStatusBarButton? in
@@ -91,22 +95,21 @@ final class MenuPanelTests: XCTestCase {
         let start = try self.control(named: "startRound")
         XCTAssertTrue(start.accessibilityPerformPress?() == true)
         self.flushUI()
-        XCTAssertEqual(button.title, "glimpse")
-        XCTAssertNil(button.image)
+        XCTAssertEqual(button.accessibilityLabel(), "glimpse")
         XCTAssertFalse(self.hasOpenPopover)
 
         button.performClick(nil)
         self.flushUI()
         XCTAssertFalse(self.hasOpenPopover)
         XCTAssertEqual(model.inlineWordID, "glimpse")
-        let meaning = try self.inlineButton("inlineMeaning", near: button)
+        let meaning = try self.menuText("inlineMeaning", near: button)
         XCTAssertTrue(meaning.title.contains("一瞥"))
         try self.clickAtCenter(of: meaning)
         XCTAssertNotNil(try self.control(named: "一瞥"))
         XCTAssertNotNil(try self.control(named: "朗读美式英语"))
         XCTAssertNotNil(try self.control(named: "朗读英式英语"))
         try self.pressKey("\u{F703}", code: 124)
-        XCTAssertEqual(button.title, "steady")
+        XCTAssertEqual(button.accessibilityLabel(), "steady")
         XCTAssertEqual(model.completed, 0)
         XCTAssertFalse(self.hasOpenPopover)
 
@@ -114,7 +117,7 @@ final class MenuPanelTests: XCTestCase {
         self.flushUI()
         let good = try self.inlineButton("inlineGood", near: button)
         try self.clickAtCenter(of: good)
-        XCTAssertEqual(button.title, "narrow")
+        XCTAssertEqual(button.accessibilityLabel(), "narrow")
         XCTAssertEqual(model.completed, 1)
         XCTAssertFalse(self.hasOpenPopover)
         // 上一个词的原位按钮已经撤下，迟到的重复动作不能给当前词记分。
@@ -126,18 +129,17 @@ final class MenuPanelTests: XCTestCase {
         self.flushUI()
         let again = try self.inlineButton("inlineAgain", near: button)
         try self.clickAtCenter(of: again)
-        XCTAssertEqual(button.title, "patient")
+        XCTAssertEqual(button.accessibilityLabel(), "patient")
         XCTAssertEqual(model.completed, 2)
         XCTAssertFalse(self.hasOpenPopover)
 
-        var settings = model.preferences
         settings.inlineMeaning = false
         model.update(settings)
         button.performClick(nil)
         XCTAssertNotNil(try self.control(named: "耐心的"))
         XCTAssertNil(model.inlineWordID)
         try self.pressKey("2", code: 19)
-        XCTAssertEqual(button.title, "glimpse")
+        XCTAssertEqual(button.accessibilityLabel(), "glimpse")
         XCTAssertEqual(model.completed, 3)
         XCTAssertFalse(self.hasOpenPopover)
 
@@ -148,11 +150,130 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertNotNil(try self.control(named: "简单"))
         XCTAssertNil(model.inlineWordID)
         try self.pressKey("4", code: 21)
+        XCTAssertEqual(button.accessibilityLabel(), "本轮完成")
+        XCTAssertFalse(self.hasOpenPopover)
+        let previousEnd = try self.inlineButton("endCompletedRound", near: button)
+        try self.clickAtCenter(of: self.inlineButton("continueRound", near: button))
+        XCTAssertEqual(button.accessibilityLabel(), "bright")
+        XCTAssertEqual(model.completed, 0)
+        previousEnd.performClick(nil)
+        XCTAssertEqual(button.accessibilityLabel(), "bright")
+
+        settings.fourGrades = false
+        settings.language = .english
+        model.update(settings)
+        button.performClick(nil)
+        self.flushUI()
+        try self.clickAtCenter(of: self.inlineButton("inlineGood", near: button))
+        XCTAssertEqual(button.accessibilityLabel(), "Round complete")
+        let next = try self.inlineButton("continueRound", near: button)
+        XCTAssertEqual(next.title, "Continue")
+        try self.clickAtCenter(of: next)
+        XCTAssertNotNil(try self.control(named: "There are no words due or new in this deck."))
+        XCTAssertEqual(button.accessibilityLabel(), "Round complete")
+        let end = try self.inlineButton("endCompletedRound", near: button)
+        XCTAssertEqual(end.title, "End")
+        try self.clickAtCenter(of: end)
         XCTAssertEqual(button.title, "")
         XCTAssertNotNil(button.image)
         XCTAssertFalse(self.hasOpenPopover)
         let restored = AppModel(store: try LearningStore(directory: folder), builtIns: [deck])
         XCTAssertEqual(restored.counts.new, 0)
+        withExtendedLifetime(host) {}
+    }
+
+    /// 在首个勾的位置交替点击英文和评分，涵盖短词及长释义引起的布局变化。
+    @MainActor func testStationarySingleClicksRevealAndRateConsecutiveWords() throws {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        try XCTSkipUnless(session?[kCGSessionOnConsoleKey as String] as? Bool == true && !NSScreen.screens.isEmpty,
+                          "此测试需要已登录的 macOS 桌面。")
+        let app = NSApplication.shared
+        let previousPolicy = app.activationPolicy()
+        _ = app.setActivationPolicy(.accessory)
+        defer { _ = app.setActivationPolicy(previousPolicy) }
+        app.finishLaunching()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let deck = WordDeck(id: "daily", name: "日常英语", words: [
+            WordEntry(term: "snow", meaning: "雪"),
+            WordEntry(term: "intersection", meaning: "交叉路口，也指两条道路或两条线相交的地方"),
+            WordEntry(term: "savory", meaning: "咸香的")
+        ])
+        let model = AppModel(store: try LearningStore(directory: folder), builtIns: [deck])
+        let host = WordBarDelegate()
+        host.attach(model)
+        let button = try XCTUnwrap(app.windows.compactMap { window in
+            window.contentView.flatMap { self.statusButton(in: $0, target: host) }
+        }.first)
+        model.start()
+        button.performClick(nil)
+        self.flushUI()
+        RunLoop.main.run(until: Date().addingTimeInterval(NSEvent.doubleClickInterval + 0.1))
+        let check = try self.inlineButton("inlineGood", near: button)
+        let window = try XCTUnwrap(button.window)
+        XCTAssertGreaterThanOrEqual(button.bounds.height, 20)
+        XCTAssertLessThan(button.bounds.width, 70)
+        let shortMeaning = try self.menuText("inlineMeaning", near: button)
+        let shortWidth = shortMeaning.bounds.width
+        let gradeAreaWidth = button.bounds.width
+        let gradeRightEdge = window.convertToScreen(button.convert(button.bounds, to: nil)).maxX
+        let checkFrame = check.convert(check.bounds, to: button)
+        let content = try XCTUnwrap(window.contentView)
+        // 两列的边角也归实际的评分按钮，覆盖之前被外层状态栏吞掉的点击。
+        let again = try self.inlineButton("inlineAgain", near: button)
+        for grade in [check, again] {
+            let rect = grade.convert(grade.bounds, to: button)
+            for x in [rect.minX + 0.5, rect.midX, rect.maxX - 0.5] {
+                for y in [button.bounds.minY + 0.25, button.bounds.maxY - 0.25] {
+                    let edge = NSPoint(x: x, y: y)
+                    let hit = content.hitTest(content.superview?.convert(edge, from: button) ?? button.convert(edge, to: nil))
+                    XCTAssertTrue(hit === grade || hit?.isDescendant(of: grade) == true, "评分按钮边缘漏点：\(edge)")
+                }
+            }
+        }
+        let edge = NSPoint(x: checkFrame.midX, y: button.bounds.maxY - 0.25)
+        let point = window.convertPoint(toScreen: button.convert(edge, to: nil))
+        for (index, word) in deck.words.enumerated() {
+            if index > 0 {
+                // 等系统完成菜单栏重排后，比较长短词与之前评分区的实际屏幕右边界。
+                RunLoop.main.run(until: Date().addingTimeInterval(NSEvent.doubleClickInterval + 0.05))
+                XCTAssertEqual(button.title, word.term, "英文应直接显示在右侧状态项里")
+                XCTAssertEqual(button.alignment, .right)
+                let wordRect = window.convertToScreen(button.convert(button.bounds, to: nil))
+                XCTAssertEqual(wordRect.maxX, gradeRightEdge, accuracy: 1)
+                if index == 1 {
+                    XCTAssertGreaterThan(wordRect.width, gradeAreaWidth)
+                } else {
+                    XCTAssertLessThan(wordRect.width, 70)
+                }
+                try self.click(in: window, at: window.convertPoint(fromScreen: point))
+                XCTAssertEqual(model.inlineWordID, word.id)
+            }
+            // 两次单击的间隔超过系统双击阈值，排除连击手势的影响。
+            RunLoop.main.run(until: Date().addingTimeInterval(NSEvent.doubleClickInterval + 0.05))
+            let textItem = try self.menuText("inlineMeaning", near: button)
+            XCTAssertEqual(textItem.title, word.meaning)
+            let textWindow = try XCTUnwrap(textItem.window)
+            let textRect = textWindow.convertToScreen(textItem.convert(textItem.bounds, to: nil))
+            let gradeRect = window.convertToScreen(button.convert(button.bounds, to: nil))
+            XCTAssertLessThanOrEqual(textRect.maxX, gradeRect.minX + 1, "释义应排在评分入口左侧")
+            if index == 1 {
+                XCTAssertGreaterThan(textItem.bounds.width, shortWidth)
+                XCTAssertGreaterThan(textItem.bounds.width, 160)
+            }
+            let clickPoint = window.convertPoint(fromScreen: point)
+            let content = try XCTUnwrap(window.contentView)
+            let hit = content.hitTest(content.superview?.convert(clickPoint, from: nil) ?? clickPoint)
+            let good = try self.inlineButton("inlineGood", near: button)
+            XCTAssertTrue(hit === good || hit?.isDescendant(of: good) == true,
+                          "预期点到勾，实际命中 \(String(describing: hit))；屏幕点 \(point)，窗口 \(window.frame)，勾 \(good.convert(good.bounds, to: nil))")
+            try self.click(in: window, at: clickPoint)
+            XCTAssertFalse(self.hasOpenPopover, "固定位置的单击展开了卡片：\(word.term)")
+            guard model.completed == index + 1 else {
+                XCTFail("固定位置没有评到当前词：\(word.term)")
+                return
+            }
+        }
         withExtendedLifetime(host) {}
     }
 
@@ -163,6 +284,15 @@ final class MenuPanelTests: XCTestCase {
             if let button = self.statusButton(in: child, target: target) { return button }
         }
         return nil
+    }
+
+    /// 找到同一委托的独立文本入口，优先选择当前显示器上的窗口。
+    @MainActor private func menuText(_ id: String, near status: NSStatusBarButton) throws -> NSStatusBarButton {
+        let host = try XCTUnwrap(status.target as? WordBarDelegate)
+        let buttons = NSApp.windows.compactMap { window in
+            window.contentView.flatMap { self.statusButton(in: $0, target: host) }
+        }.filter { $0.accessibilityIdentifier() == id }
+        return try XCTUnwrap(buttons.first { $0.window?.screen == status.window?.screen } ?? buttons.first)
     }
 
     /// 按对外提供的辅助功能标识查找同一状态栏窗口中当前可见的原生按钮。
@@ -189,7 +319,12 @@ final class MenuPanelTests: XCTestCase {
         let hitPoint = content.superview?.convert(center, from: button) ?? windowPoint
         let hit = try XCTUnwrap(content.hitTest(hitPoint), "原位按钮中心没有命中视图")
         XCTAssertTrue(hit === button || hit.isDescendant(of: button),
-                      "菜单栏宿主截获了原位控件的点击：\(hit)")
+                      "菜单栏宿主截获了 \(String(describing: button.accessibilityIdentifier())) 的点击：\(hit)，窗口 \(window.frame)，控件 \(button.convert(button.bounds, to: nil))")
+        try self.click(in: window, at: windowPoint)
+    }
+
+    /// 向测试窗口指定坐标发送独立的一次按下和抬起，交给 AppKit 自行判断命中控件。
+    @MainActor private func click(in window: NSWindow, at windowPoint: NSPoint) throws {
         let timestamp = ProcessInfo.processInfo.systemUptime
         let down = try XCTUnwrap(NSEvent.mouseEvent(
             with: .leftMouseDown, location: windowPoint, modifierFlags: [], timestamp: timestamp,

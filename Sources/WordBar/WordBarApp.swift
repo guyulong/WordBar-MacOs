@@ -26,7 +26,11 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
     private var quizWindow: NSWindow?
     private let contextMenu = NSMenu()
     private var language: AppLanguage { model?.language ?? .chinese }
-    private var inlineControls: NSStackView?
+    private var inlineControls: NSView?
+    private let gradeWidth: CGFloat = 27
+    // 空标题会让系统按零内容排版。透明图像保留原生状态项的整行点击高度。
+    private let inlineSpacer = NSImage(size: NSSize(width: 1, height: 22), flipped: false) { _ in true }
+    private var textItem: NSStatusItem?
 
     /// 加载本地学习数据后创建菜单栏入口；启动失败时保留原文件并提示原因。
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -96,6 +100,21 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
             NSMenu.popUpContextMenu(contextMenu, with: event, for: sender)
             return
         }
+        // 评分区域只处理当前词的评分，文本入口才打开卡片。
+        if sender.identifier?.rawValue != "inlineMenuText", model?.inlineWordID != nil, model?.quizIsOpen == false, !panel.isShown {
+            // 系统有时把菜单栏上、下沿的点击交给外层按钮，按同一列的实际范围评分。
+            if let event = NSApp.currentEvent, event.window === sender.window, event.type == .leftMouseDown {
+                let x = sender.convert(event.locationInWindow, from: nil).x
+                for case let grade as NSButton in inlineControls?.subviews ?? [] {
+                    let frame = grade.convert(grade.bounds, to: sender)
+                    if x >= frame.minX && x < frame.maxX {
+                        self.rateInline(grade)
+                        return
+                    }
+                }
+            }
+            return
+        }
         self.togglePanel()
     }
 
@@ -105,6 +124,7 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
         quizWindow?.title = language.text("验证复习", "Review Quiz")
         contextMenu.removeAllItems()
         let commands: [(String, Selector)] = [
+            (language.text("查看当前单词", "Show Current Word"), #selector(showCurrentCard)),
             (language.text("测验今日所学", "Quiz Today’s Words"), #selector(quizToday)),
             (language.text("测验全部历史", "Quiz All Learned Words"), #selector(quizHistory)),
             (language.text("设置…", "Settings…"), #selector(openMenuSettings))
@@ -116,6 +136,17 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
         let quit = contextMenu.addItem(withTitle: language.text("退出词隙", "Quit WordBar"),
                                        action: #selector(quitFromMenu), keyEquivalent: "q")
         quit.target = self
+    }
+
+    /// 文本入口被系统收起时，仍可从右键菜单查看当前单词的完整卡片。
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.items.first { $0.action == #selector(showCurrentCard) }?.isHidden = model?.current == nil || model?.quizIsOpen == true
+    }
+
+    /// 直接展开正在学习的单词，沿用卡片的朗读和评分操作。
+    @objc private func showCurrentCard() {
+        guard let model, model.current != nil, !model.quizIsOpen else { return }
+        if !panel.isShown { self.showCard() }
     }
 
     /// 菜单交互期间暂停自动换词。
@@ -141,10 +172,11 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
         guard let item, let button = item.button else { return }
         inlineControls?.removeFromSuperview()
         inlineControls = nil
+        button.alignment = .center
         button.setAccessibilityChildren(nil)
         button.setAccessibilityRole(.menuBarItem)
-        if let word = model?.current {
-            if model?.inlineWordID == word.id {
+        if let model, let word = model.current {
+            if model.inlineWordID == word.id {
                 self.showInlineAnswer(word, in: button, item: item)
                 return
             }
@@ -152,12 +184,24 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
             button.title = word.term
             button.cell?.lineBreakMode = .byTruncatingTail
             let font = button.font ?? NSFont.menuBarFont(ofSize: 0)
-            let width = (word.term as NSString).size(withAttributes: [.font: font]).width
-            item.length = min(160, ceil(width) + 18)
+            let textWidth = (word.term as NSString).size(withAttributes: [.font: font]).width
+            textItem?.isVisible = false
+            var width = min(160, ceil(textWidth) + 18)
+            if model.preferences.inlineMeaning && !model.preferences.fourGrades {
+                // 英文直接占用右端评分入口，长词从同一右边界向左延伸。
+                button.alignment = .right
+                button.image = inlineSpacer
+                width = max(2 * gradeWidth, width)
+            }
+            item.length = width
             button.toolTip = word.term
             button.setAccessibilityLabel(word.term)
+        } else if let model, model.isRoundComplete {
+            textItem?.isVisible = false
+            self.showRoundActions(in: button, item: item, quizIsOpen: model.quizIsOpen)
         } else {
             button.title = ""
+            textItem?.isVisible = false
             let icon = NSImage(systemSymbolName: "book.closed", accessibilityDescription: language.text("词隙", "WordBar"))
             icon?.isTemplate = true
             button.image = icon
@@ -170,34 +214,61 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
     /// 原位显示一行释义及两个评分按钮；长释义可悬停查看或点击展开卡片。
     private func showInlineAnswer(_ word: WordEntry, in button: NSStatusBarButton, item: NSStatusItem) {
         button.title = ""
-        button.image = nil
+        button.image = inlineSpacer
         let displayMeaning = word.meaning.components(separatedBy: .newlines).joined(separator: " ")
-        let meaning = NSButton(title: displayMeaning, target: self, action: #selector(openInlineCard(_:)))
-        meaning.identifier = .init("inlineMeaning")
-        meaning.setAccessibilityIdentifier("inlineMeaning")
-        meaning.setAccessibilityLabel(language.text("释义，" + displayMeaning + "，展开卡片", "Meaning, " + displayMeaning + ", open card"))
-        let font = NSFont.menuBarFont(ofSize: 0)
-        meaning.font = font
-        meaning.alignment = .left
-        meaning.cell?.lineBreakMode = .byTruncatingTail
-        meaning.toolTip = word.meaning + language.text("（点击查看音标和发音）", " (click for pronunciation and audio)")
+        let hint = word.meaning + language.text("（点击查看音标和发音）", " (click for pronunciation and audio)")
+        self.showMenuMeaning(displayMeaning, help: hint)
         let good = self.gradeButton(symbol: "checkmark", label: language.text("记得", "Remembered"), id: "inlineGood")
         let again = self.gradeButton(symbol: "xmark", label: language.text("不记得", "Forgot"), id: "inlineAgain")
-        let controls = [meaning, good, again]
-        for control in controls {
+        let controls = [good, again]
+        item.length = 2 * gradeWidth
+        let row = NSView(frame: button.bounds)
+        row.autoresizingMask = [.width, .height]
+        button.addSubview(row)
+        inlineControls = row
+        for (index, control) in controls.enumerated() {
+            // 两个按钮平分操作区，从菜单栏顶边到底边都可点击。
+            control.frame = NSRect(x: CGFloat(index) * gradeWidth, y: 0,
+                                   width: gradeWidth, height: row.bounds.height)
+            control.autoresizingMask = [.height]
+            row.addSubview(control)
             // 按钮只绑定创建时的词，延迟送达的旧点击不能评到下一题。
             control.menu = contextMenu
             control.cell?.representedObject = word.id
             control.isBordered = false
             control.setButtonType(.momentaryChange)
         }
-        let textWidth = (displayMeaning as NSString).size(withAttributes: [.font: font]).width
-        let meaningWidth = max(26, min(148, ceil(textWidth) + 6))
-        meaning.widthAnchor.constraint(equalToConstant: meaningWidth).isActive = true
-        let stack = NSStackView(views: controls)
+        button.toolTip = word.term + " · " + word.meaning
+        button.setAccessibilityRole(.group)
+        button.setAccessibilityLabel(word.term + language.text("，", ", ") + displayMeaning)
+        button.setAccessibilityChildren(controls)
+    }
+
+    /// 显示轮后选择，测验窗口关闭后才可开始下一轮或回到空闲图标。
+    private func showRoundActions(in button: NSStatusBarButton, item: NSStatusItem, quizIsOpen: Bool) {
+        let title = language.text("本轮完成", "Round complete")
+        let summary = NSTextField(labelWithString: title)
+        summary.font = NSFont.menuBarFont(ofSize: 0)
+        summary.textColor = .secondaryLabelColor
+        let next = NSButton(title: language.text("继续", "Continue"), target: self, action: #selector(continueRound(_:)))
+        next.setAccessibilityIdentifier("continueRound")
+        let end = NSButton(title: language.text("结束", "End"), target: self, action: #selector(endCompletedRound(_:)))
+        end.setAccessibilityIdentifier("endCompletedRound")
+        for control in [next, end] {
+            control.font = summary.font
+            control.isBordered = false
+            control.setButtonType(.momentaryChange)
+            control.menu = contextMenu
+            control.isEnabled = !quizIsOpen
+            control.widthAnchor.constraint(equalToConstant: ceil(control.intrinsicContentSize.width) + 8).isActive = true
+            control.heightAnchor.constraint(equalToConstant: 21).isActive = true
+        }
+        button.title = ""
+        button.image = inlineSpacer
+        let stack = NSStackView(views: [summary, next, end])
+        stack.spacing = 1
         stack.orientation = .horizontal
         stack.alignment = .centerY
-        stack.spacing = 1
         stack.translatesAutoresizingMaskIntoConstraints = false
         button.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -205,11 +276,25 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
             stack.centerYAnchor.constraint(equalTo: button.centerYAnchor)
         ])
         inlineControls = stack
-        item.length = meaningWidth + 56
-        button.toolTip = meaning.toolTip
+        item.length = ceil(stack.fittingSize.width) + 6
+        button.layoutSubtreeIfNeeded()
+        button.toolTip = title
         button.setAccessibilityRole(.group)
-        button.setAccessibilityLabel(word.term + language.text("，", ", ") + displayMeaning)
-        button.setAccessibilityChildren(controls)
+        button.setAccessibilityLabel(title)
+        button.setAccessibilityChildren([next, end])
+    }
+
+    /// 用当前设置开启下一轮。当前词库没有待学词时打开面板显示提示。
+    @objc private func continueRound(_ sender: NSButton) {
+        guard let model, model.isRoundComplete, !model.quizIsOpen, let inlineControls, sender.isDescendant(of: inlineControls) else { return }
+        model.start()
+        if model.isRoundComplete, !panel.isShown { self.showCard() }
+    }
+
+    /// 只接受当前菜单栏上的结束操作，防止旧控件结束之后启动的新轮次。
+    @objc private func endCompletedRound(_ sender: NSButton) {
+        guard let model, model.isRoundComplete, !model.quizIsOpen, let inlineControls, sender.isDescendant(of: inlineControls) else { return }
+        model.end()
     }
 
     /// 创建一个真实的状态栏按钮，勾和叉可分别响应鼠标及辅助功能操作。
@@ -221,15 +306,28 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
         control.identifier = .init(id)
         control.setAccessibilityIdentifier(id)
         control.setAccessibilityLabel(label)
-        control.widthAnchor.constraint(equalToConstant: 24).isActive = true
-        control.heightAnchor.constraint(equalToConstant: 21).isActive = true
         return control
     }
 
-    /// 点击释义展开同一张卡片，可读取完整释义、查看音标并播放发音。
-    @objc private func openInlineCard(_ sender: NSButton) {
-        guard let wordID = sender.cell?.representedObject as? String, model?.inlineWordID == wordID else { return }
-        self.togglePanel()
+    /// 揭示后在评分入口左侧显示中文释义，点释义可展开完整卡片。
+    private func showMenuMeaning(_ title: String, help: String) {
+        if textItem == nil {
+            textItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        }
+        guard let textItem, let button = textItem.button else { return }
+        button.title = title
+        button.toolTip = help
+        button.identifier = .init("inlineMenuText")
+        button.setAccessibilityIdentifier("inlineMeaning")
+        button.setAccessibilityLabel(help)
+        button.target = self
+        button.action = #selector(statusItemAction(_:))
+        button.sendAction(on: [.leftMouseDown, .rightMouseUp])
+        button.cell?.lineBreakMode = .byTruncatingTail
+        let font = button.font ?? NSFont.menuBarFont(ofSize: 0)
+        let width = (title as NSString).size(withAttributes: [.font: font]).width
+        textItem.length = min(240, ceil(width) + 12)
+        textItem.isVisible = true
     }
 
     /// 向当下显示的词提交两档评分。写入失败时展开卡片显示原因并保留可重试的评分。

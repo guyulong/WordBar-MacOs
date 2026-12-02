@@ -109,8 +109,9 @@ struct PanelView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.wordBarInk.opacity(0.065), in: RoundedRectangle(cornerRadius: 11))
             Spacer(minLength: 0)
+            let startTitle = model.isRoundComplete ? text("继续", "Continue") : text("开始学习", "Start studying")
             Button(action: model.start) {
-                Label(hasWords ? text("开始学习", "Start studying") : text("当前没有待学词", "No words due"), systemImage: "book")
+                Label(hasWords ? startTitle : text("当前没有待学词", "No words due"), systemImage: "book")
                     .fontWeight(.semibold)
                     .frame(maxWidth: .infinity, minHeight: 23)
             }
@@ -123,9 +124,14 @@ struct PanelView: View {
             HStack {
                 Text(text("每轮最多 \(model.preferences.roundSize) 词", "Round limit: \(model.preferences.roundSize)"))
                 Spacer()
-                Button(text("退出词隙", "Quit WordBar"), action: model.quit)
-                    .buttonStyle(.plain)
-                    .keyboardShortcut("q", modifiers: .command)
+                if model.isRoundComplete {
+                    Button(text("结束", "End"), action: model.end)
+                        .buttonStyle(.plain)
+                } else {
+                    Button(text("退出词隙", "Quit WordBar"), action: model.quit)
+                        .buttonStyle(.plain)
+                        .keyboardShortcut("q", modifiers: .command)
+                }
             }
             .font(.caption)
             .foregroundStyle(.secondary)
