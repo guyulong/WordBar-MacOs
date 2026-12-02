@@ -27,6 +27,10 @@ struct QuizView: View {
             if model.quizQuestions.isEmpty {
                 resultSection(empty: true)
             } else if model.quizQuestions.indices.contains(model.quizIndex) {
+                ProgressView(value: Double(model.quizIndex), total: Double(model.quizQuestions.count))
+                    .tint(.wordBarInk)
+                    .progressViewStyle(.linear)
+                    .accessibilityHidden(true)
                 questionSection(model.quizQuestions[model.quizIndex])
             } else {
                 resultSection(empty: false)
@@ -37,6 +41,7 @@ struct QuizView: View {
 
     private var scopeTitle: String {
         let text = model.language.text
+        if model.isRetryingMistakes { return text("错题重测", "Retry missed words") }
         switch model.quizScope {
         case .round: return text("本轮测验", "Round quiz")
         case .today: return text("今日所学测验", "Today’s words")
@@ -151,42 +156,91 @@ struct QuizView: View {
                     option
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [])
             }
         }
         .accessibilityIdentifier("quizOption\(index)")
     }
 
-    /// 没有题目时说明当前范围；完成后显示答对数量和题目总数。
+    /// 空题组说明出题条件；成绩页列出本次误选及正确词义，支持只重测错题。
+    @ViewBuilder
     private func resultSection(empty: Bool) -> some View {
         let text = model.language.text
-        return VStack(spacing: 12) {
-            Spacer()
-            Image(systemName: empty ? "rectangle.stack" : "checkmark.circle")
-                .font(.system(size: 30))
-                .foregroundStyle(Color.wordBarInk)
-                .accessibilityHidden(true)
-            if empty {
-                Text(text("暂无可测验的词", "No quiz questions yet"))
-                    .font(.title2.weight(.semibold))
+        if empty {
+            VStack(spacing: 12) {
+                Spacer()
+                Image(systemName: "rectangle.stack").font(.largeTitle).foregroundStyle(Color.wordBarInk)
+                Text(text("暂无可测验的词", "No quiz questions yet")).font(.title2.weight(.semibold))
                 Text(model.quizNotice ?? text("这个范围里须有学过并评分的词，词库中还要有释义不同的词可供选择。",
                                               "A quiz needs a word you have rated in this scope and another word with a different meaning."))
                     .foregroundStyle(.secondary)
-            } else {
-                Text(text("测验完成", "Quiz complete"))
-                    .font(.headline)
-                Text("\(model.quizCorrectCount) / \(model.quizQuestions.count)")
-                    .font(.system(size: 40, weight: .medium, design: .rounded))
-                    .monospacedDigit()
-                    .accessibilityLabel(text("共 \(model.quizQuestions.count) 题，答对 \(model.quizCorrectCount) 题",
-                                             "\(model.quizCorrectCount) correct out of \(model.quizQuestions.count)"))
+                Button(text("完成", "Done"), action: model.closeQuiz)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("quizDone")
+                Spacer()
             }
-            Button(text("完成", "Done"), action: model.closeQuiz)
-                .keyboardShortcut(.defaultAction)
-                .accessibilityIdentifier("quizDone")
-            Spacer()
+            .multilineTextAlignment(.center)
+            .padding(22)
+            .frame(maxWidth: .infinity)
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 16) {
+                    let fraction = Double(model.quizCorrectCount) / Double(model.quizQuestions.count)
+                    ZStack {
+                        Circle().stroke(Color.secondary.opacity(0.16), lineWidth: 6)
+                        Circle().trim(from: 0, to: fraction)
+                            .stroke(Color.wordBarInk, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Text(fraction.formatted(.percent.precision(.fractionLength(0))))
+                            .font(.headline.monospacedDigit())
+                    }
+                    .frame(width: 64, height: 64)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(text("测验完成", "Quiz complete")).font(.title2.weight(.semibold))
+                        Text(text("共 \(model.quizQuestions.count) 题，答对 \(model.quizCorrectCount) 题",
+                                  "\(model.quizCorrectCount) correct out of \(model.quizQuestions.count)"))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.wordBarInk.opacity(0.075), in: RoundedRectangle(cornerRadius: 12))
+
+                if !model.missedAnswers.isEmpty {
+                    Text(text("错题回顾 · \(model.missedAnswers.count)", "Missed words · \(model.missedAnswers.count)"))
+                        .font(.headline)
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ForEach(model.missedAnswers) { miss in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(verbatim: miss.question.word.term).font(.system(size: 19, weight: .medium, design: .serif))
+                                    Text(verbatim: miss.question.word.meaning)
+                                    Text(text("你的选择：\(miss.selected)", "Your answer: \(miss.selected)"))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                Divider()
+                            }
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+                HStack {
+                    if !model.missedAnswers.isEmpty {
+                        Button(text("重测错题", "Retry missed words"), action: model.retryMistakes)
+                            .accessibilityIdentifier("quizRetry")
+                    }
+                    Spacer()
+                    Button(text("完成", "Done"), action: model.closeQuiz)
+                        .buttonStyle(.borderedProminent)
+                        .tint(.wordBarFill)
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("quizDone")
+                }
+            }
+            .padding(22)
         }
-        .multilineTextAlignment(.center)
-        .padding(22)
-        .frame(maxWidth: .infinity)
     }
 }

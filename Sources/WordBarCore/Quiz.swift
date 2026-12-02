@@ -13,6 +13,16 @@ public struct QuizQuestion: Identifiable, Equatable {
     public let asksForWord: Bool
     public let choices: [String]
     public let correctIndex: Int
+
+    /// 为重测生成独立题号，并将原题正确答案随机插回打乱的干扰项中。
+    public func shuffledForRetry() -> QuizQuestion {
+        var options = choices
+        let answer = options.remove(at: correctIndex)
+        options.shuffle()
+        let index = Int.random(in: 0...options.count)
+        options.insert(answer, at: index)
+        return QuizQuestion(id: UUID(), word: word, asksForWord: asksForWord, choices: options, correctIndex: index)
+    }
 }
 
 /// 同一拼写的评分摘要；旧记录没有词语快照时从实际词库回查释义。

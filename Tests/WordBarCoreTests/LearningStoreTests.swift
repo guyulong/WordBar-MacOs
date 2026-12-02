@@ -47,6 +47,30 @@ final class LearningStoreTests: XCTestCase {
         XCTAssertEqual(historyCount, "2")
     }
 
+    /// 夏令时切换的一周按本地自然日分组；重复评分、未来记录和七天前的词不会多算。
+    func testWeeklyActivityCountsDistinctWordsByLocalDateAfterRestart() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 10, hour: 12)))
+        let today = calendar.startOfDay(for: now)
+        let first = try XCTUnwrap(calendar.date(byAdding: .day, value: -6, to: today))
+        let transition = try XCTUnwrap(calendar.date(byAdding: .day, value: -2, to: today))
+        let store = try LearningStore(directory: directory)
+        let word = WordEntry(term: "spring", meaning: "春天")
+        try store.record(.good, for: word, now: first.addingTimeInterval(-1))
+        try store.record(.again, for: word, now: first)
+        try store.record(.good, for: word, now: transition.addingTimeInterval(3600))
+        try store.record(.again, for: word, now: today.addingTimeInterval(-1))
+        try store.record(.good, for: word, now: today)
+        try store.record(.easy, for: word, now: now)
+        try store.record(.good, for: WordEntry(term: "later", meaning: "稍后"), now: now.addingTimeInterval(1))
+        let reopened = try LearningStore(directory: directory)
+        let days = try reopened.weeklyActivity(now: now, calendar: calendar)
+        XCTAssertEqual(days.map(\.words), [1, 0, 0, 0, 1, 1, 1])
+        XCTAssertEqual(days.first?.day, first)
+        XCTAssertEqual(days.last?.day, today)
+    }
+
     /// 默认先复习，穿插模式按三比一出词，并用尚有余量的一类补齐。
     func testPriorityInterleavingAndLimit() throws {
         let store = try LearningStore(directory: directory)

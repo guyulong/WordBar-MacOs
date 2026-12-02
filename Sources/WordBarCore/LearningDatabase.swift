@@ -30,6 +30,8 @@ final class LearningDatabase {
                 PRIMARY KEY (word_id, revision)
             )
             """)
+        // 最近七天的统计按评分时间读取，老记录沿用 FSRS 日志里的时间。
+        try self.run("CREATE INDEX IF NOT EXISTS reviews_by_date ON reviews(json_extract(payload, '$.log.review'))")
         // 选择题答案独立保存，题号唯一，重复点击不会覆盖首次提交。
         try self.run("""
             CREATE TABLE IF NOT EXISTS quiz_answers (

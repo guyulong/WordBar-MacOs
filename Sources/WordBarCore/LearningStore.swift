@@ -1,5 +1,13 @@
 import Foundation
 import FSRS
+import SQLite3
+
+/// 所有词库在一个本地自然日内实际评分过的不同单词数。
+public struct DailyStudyCount: Identifiable {
+    public let day: Date
+    public let words: Int
+    public var id: Date { day }
+}
 
 /// 管理本机词库、设置和复习进度；界面在主线程顺序提交学习操作。
 public final class LearningStore {
@@ -64,6 +72,25 @@ public final class LearningStore {
     public func counts(for deck: WordDeck, now: Date) -> (due: Int, new: Int) {
         let available = self.availableWords(in: deck, now: now)
         return (available.due.count, available.new.count)
+    }
+
+    /// 按传入日历从六天前统计到 now，每天按拼写去重，未学习的日期也返回零。
+    public func weeklyActivity(now: Date, calendar: Calendar = .current) throws -> [DailyStudyCount] {
+        let today = calendar.startOfDay(for: now)
+        let days = (-6...0).compactMap { offset in
+            calendar.date(byAdding: .day, value: offset, to: today).map { calendar.startOfDay(for: $0) }
+        }
+        guard let first = days.first else { return [] }
+        var wordsByDay: [Date: Set<String>] = [:]
+        try database.run("""
+            SELECT word_id, json_extract(payload, '$.log.review') FROM reviews
+            WHERE json_extract(payload, '$.log.review') BETWEEN CAST(? AS REAL) AND CAST(? AS REAL)
+            """, [String(first.timeIntervalSinceReferenceDate), String(now.timeIntervalSinceReferenceDate)]) { row in
+            let wordID = String(decoding: try LearningDatabase.data(row, column: 0), as: UTF8.self)
+            let time = Date(timeIntervalSinceReferenceDate: sqlite3_column_double(row, 1))
+            wordsByDay[calendar.startOfDay(for: time), default: []].insert(wordID)
+        }
+        return days.map { DailyStudyCount(day: $0, words: wordsByDay[$0]?.count ?? 0) }
     }
 
     /// 从当前词库选出一轮不同的词，复习词按到期时间取，新词沿用词表顺序。

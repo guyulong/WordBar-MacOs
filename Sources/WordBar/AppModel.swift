@@ -15,6 +15,16 @@ final class AppModel: ObservableObject {
     @Published private(set) var notice: String?
     @Published private(set) var counts = (due: 0, new: 0)
 
+    @Published private(set) var activity: [DailyStudyCount] = []
+    /// 只保留本次测验的错题和实际误选内容，供成绩页核对与重测。
+    struct MissedAnswer: Identifiable {
+        let question: QuizQuestion
+        let selected: String
+        var id: UUID { question.id }
+    }
+
+    @Published private(set) var missedAnswers: [MissedAnswer] = []
+    @Published private(set) var isRetryingMistakes = false
     @Published private(set) var quizScope: QuizScope = .today
     @Published private(set) var quizQuestions: [QuizQuestion] = []
     @Published private(set) var quizIndex = 0
@@ -63,6 +73,17 @@ final class AppModel: ObservableObject {
             return
         }
         counts = store.counts(for: deck, now: Date())
+    }
+
+    /// 面板可见时读取最近七天的实际评分，日期或时区变化时可重新统计。
+    func refreshActivity() {
+        guard panelOpen, current == nil else { return }
+        do {
+            activity = try store.weeklyActivity(now: Date())
+        } catch {
+            activity = []
+            notice = language.errorDescription(error)
+        }
     }
 
     /// 保存学习设置并重新计算轮换计时，词数和出词顺序在下一轮生效。
@@ -170,6 +191,7 @@ final class AppModel: ObservableObject {
         panelOpen = value
         if value {
             self.refreshCounts()
+            self.refreshActivity()
         } else {
             speech.stop()
         }
@@ -267,7 +289,7 @@ final class AppModel: ObservableObject {
 
     /// 按本轮、今天或全部历史出题。手动进入测验会暂停当前词，结束后继续原学习轮次。
     func startQuiz(_ scope: QuizScope) {
-        if quizIsOpen && quizScope == scope && quizIndex < quizQuestions.count {
+        if quizIsOpen && !isRetryingMistakes && quizScope == scope && quizIndex < quizQuestions.count {
             presentQuiz?()
             return
         }
@@ -276,6 +298,8 @@ final class AppModel: ObservableObject {
         self.scheduleRotation()
         dismissPanel?()
         quizScope = scope
+        isRetryingMistakes = false
+        missedAnswers = []
         quizIndex = 0
         quizSelection = nil
         quizCorrectCount = 0
@@ -299,7 +323,11 @@ final class AppModel: ObservableObject {
             try store.recordQuizAnswer(question, selected: index, now: Date())
             quizNotice = nil
             quizSelection = index
-            if index == question.correctIndex { quizCorrectCount += 1 }
+            if index == question.correctIndex {
+                quizCorrectCount += 1
+            } else {
+                missedAnswers.append(MissedAnswer(question: question, selected: question.choices[index]))
+            }
         } catch {
             quizNotice = language.text("答案未保存。", "Could not save your answer. ") + language.errorDescription(error)
         }
@@ -310,6 +338,18 @@ final class AppModel: ObservableObject {
         guard quizIsOpen, quizSelection != nil, quizIndex < quizQuestions.count else { return }
         quizSelection = nil
         quizIndex += 1
+    }
+
+    /// 在成绩页用本次错题开启新一组练习，后续答题照常写入独立测验记录。
+    func retryMistakes() {
+        guard quizIsOpen, quizIndex == quizQuestions.count, !missedAnswers.isEmpty else { return }
+        quizQuestions = missedAnswers.shuffled().map { $0.question.shuffledForRetry() }
+        quizIndex = 0
+        quizSelection = nil
+        quizCorrectCount = 0
+        missedAnswers = []
+        quizNotice = nil
+        isRetryingMistakes = true
     }
 
     /// 关闭测验窗口，无论通过按钮还是窗口关闭键均恢复原轮次。

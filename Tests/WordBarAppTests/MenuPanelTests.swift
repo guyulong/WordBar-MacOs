@@ -50,6 +50,22 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertTrue(next.accessibilityPerformPress?() == true)
         XCTAssertNotNil(try self.control(named: "Quiz complete", within: window))
         XCTAssertEqual(model.quizCorrectCount, 0)
+        XCTAssertNotNil(try self.control(named: question.word.term, within: window))
+        let retry = try self.control(named: "quizRetry", within: window)
+        XCTAssertTrue(retry.accessibilityPerformPress?() == true)
+        let retried = try XCTUnwrap(model.quizQuestions.first)
+        XCTAssertEqual(retried.word, question.word)
+        XCTAssertEqual(model.quizQuestions.count, 1)
+        XCTAssertNotNil(try self.control(named: "quizOption0", within: window))
+        let digit = String(retried.correctIndex + 1)
+        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                context: nil, characters: digit, charactersIgnoringModifiers: digit,
+                                                isARepeat: false, keyCode: [18, 19, 20, 21][retried.correctIndex]))
+        XCTAssertTrue(window.performKeyEquivalent(with: key))
+        XCTAssertEqual(model.quizCorrectCount, 1)
+        let finish = try self.control(named: "quizNext", within: window)
+        XCTAssertTrue(finish.accessibilityPerformPress?() == true)
         let done = try self.control(named: "quizDone", within: window)
         XCTAssertTrue(done.accessibilityPerformPress?() == true)
         XCTAssertFalse(model.quizIsOpen)

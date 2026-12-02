@@ -29,6 +29,17 @@ The release page also offers a ZIP. Unzip it and move the app to Applications.
   <img src="docs/images/review-quiz.png" alt="A WordBar quiz asking the learner to choose the matching meaning" width="423">
 </p>
 
+## Study overview and quiz retries in 1.3.0
+
+Open the idle panel to see how many words you studied today and on each of the last seven days. Hover over a bar for the daily count. Each word counts once per local calendar day across all decks, even if you rated it several times.
+
+Use keys 1–4 to choose an available answer and Return to advance. The results show each missed word, its meaning, and your original choice. **Retry missed words** starts a fresh attempt with just those questions and shuffles the questions and options. Quiz answers are recorded separately. FSRS schedules reviews from study ratings.
+
+<p>
+  <img src="docs/images/study-overview-en.png" alt="Today's word count and the last seven days of study in dark mode" width="330">
+  <img src="docs/images/quiz-results-en.png" alt="Quiz score, missed words, and the retry action in dark mode" width="390">
+</p>
+
 ## Settings
 
 Click the gear in the WordBar panel or right-click the menu bar item and choose **Settings…**. Your preferences are saved on this Mac.

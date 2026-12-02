@@ -24,9 +24,9 @@ struct PanelView: View {
             return NSSize(width: 356, height: 374)
         }
         if model.notice != nil {
-            return NSSize(width: 356, height: 310)
+            return NSSize(width: 380, height: 368)
         }
-        return NSSize(width: 356, height: 272)
+        return NSSize(width: 380, height: 332)
     }
 
     var body: some View {
@@ -76,6 +76,8 @@ struct PanelView: View {
         }
         .padding(18)
         .frame(width: size.width, height: size.height)
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in model.refreshActivity() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in model.refreshActivity() }
     }
 
     private var idleContent: some View {
@@ -83,6 +85,7 @@ struct PanelView: View {
         let counts = model.counts
         let hasWords = counts.due > 0 || counts.new > 0
         return VStack(alignment: .leading, spacing: 12) {
+            activityCard
             HStack {
                 Text(text("学习词库", "Deck"))
                     .foregroundStyle(.secondary)
@@ -101,13 +104,11 @@ struct PanelView: View {
                 .accessibilityIdentifier("deckPicker")
             }
             HStack(spacing: 16) {
-                countColumn(counts.due, label: text("待复习", "Due for review"), color: .wordBarInk)
-                Divider().frame(height: 38)
-                countColumn(counts.new, label: text("尚未学习", "New words"), color: .primary)
+                Label(text("待复习 \(counts.due)", "\(counts.due) due"), systemImage: "clock")
+                Label(text("新词 \(counts.new)", "\(counts.new) new"), systemImage: "rectangle.stack")
             }
-            .padding(15)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.wordBarInk.opacity(0.065), in: RoundedRectangle(cornerRadius: 11))
+            .font(.callout)
+            .foregroundStyle(.secondary)
             Spacer(minLength: 0)
             let startTitle = model.isRoundComplete ? text("继续", "Continue") : text("开始学习", "Start studying")
             Button(action: model.start) {
@@ -138,20 +139,55 @@ struct PanelView: View {
         }
     }
 
-    /// 用相同宽度展示词库的待复习数和未学数，辅助功能按一项读出标签和数量。
-    private func countColumn(_ count: Int, label: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(count.formatted())
-                .font(.system(size: 27, weight: .medium, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(color)
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    /// 左侧展示今日去重词数，右侧按相同刻度对照一周；悬停可查看每天的日期和数量。
+    private var activityCard: some View {
+        let text = model.language.text
+        let today = model.activity.last
+        let peak = max(model.activity.map(\.words).max() ?? 0, 1)
+        return HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(text("今日已学", "Studied today"))
+                    .font(.callout.weight(.medium))
+                Text(today.map { String($0.words) } ?? "—")
+                    .font(.system(size: 36, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                Text(text("全部词库", "All decks"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 7) {
+                Text(text("最近七天", "Last 7 days"))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                HStack(alignment: .bottom, spacing: 5) {
+                    ForEach(model.activity) { day in
+                        let isToday = day.day == today?.day
+                        let height = 2 + 30 * CGFloat(day.words) / CGFloat(peak)
+                        let date = day.day.formatted(.dateTime.month().day().locale(
+                            Locale(identifier: model.language == .english ? "en" : "zh_CN")))
+                        let detail = text("\(date)，已学 \(day.words) 个词", "\(date), \(day.words) words studied")
+                        VStack(spacing: 4) {
+                            Capsule()
+                                .fill(day.words == 0 ? Color.secondary.opacity(0.3) : Color.wordBarInk.opacity(isToday ? 1 : 0.55))
+                                .frame(width: 13, height: height)
+                            Text(verbatim: String(Calendar.current.component(.day, from: day.day)))
+                                .lineLimit(1)
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(isToday ? Color.wordBarInk : .secondary)
+                        }
+                        .frame(width: 18)
+                        .help(detail)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(detail)
+                    }
+                }
+                .frame(height: 48, alignment: .bottom)
+            }
         }
+        .padding(15)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(model.language.text("\(label)，\(count) 个词", "\(label): \(count)"))
+        .background(Color.wordBarInk.opacity(0.075), in: RoundedRectangle(cornerRadius: 12))
     }
 
     /// 将面板按钮与当前词的标识绑定，轮换时的旧按钮无法给另一个词评分。
