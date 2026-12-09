@@ -158,6 +158,8 @@ final class MenuPanelTests: XCTestCase {
         self.flushUI()
         XCTAssertEqual(button.title, "")
         XCTAssertNotNil(button.image)
+        // 系统菜单栏按按钮的宿主尺寸显示图像，仅检查 image 非空无法发现边缘被裁切。
+        let idleIconSize = try XCTUnwrap(button.superview).bounds.size
 
         button.performClick(nil)
         let start = try self.control(named: "startRound")
@@ -244,6 +246,7 @@ final class MenuPanelTests: XCTestCase {
         try self.clickAtCenter(of: end)
         XCTAssertEqual(button.title, "")
         XCTAssertNotNil(button.image)
+        XCTAssertEqual(try XCTUnwrap(button.superview).bounds.size, idleIconSize)
         XCTAssertFalse(self.hasOpenPopover)
         let restored = AppModel(store: try LearningStore(directory: folder), builtIns: [deck])
         XCTAssertEqual(restored.counts.new, 0)

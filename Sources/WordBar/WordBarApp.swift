@@ -228,13 +228,25 @@ final class WordBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate,
             textItem?.isVisible = false
             let paused = model?.isRoundPaused == true
             let title = paused ? language.text("本轮已暂停，点击继续", "Round paused. Click to resume.") : language.text("词隙", "WordBar")
-            let icon = NSImage(systemSymbolName: paused ? "pause.circle" : "book.closed", accessibilityDescription: title)
-            icon?.isTemplate = true
-            button.image = icon
+            button.image = self.statusIcon(paused ? "pause.circle" : "book.closed", label: title)
             item.length = NSStatusItem.squareLength
             button.toolTip = paused ? title : language.text("词隙 · 菜单栏背单词", "WordBar · Menu bar vocabulary")
             button.setAccessibilityLabel(title)
         }
+    }
+
+    /// 用菜单栏行高承载系统符号，避免由文字切回图标时按符号的对齐区域裁掉上下边缘。
+    private func statusIcon(_ name: String, label: String) -> NSImage? {
+        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: label) else { return nil }
+        let side = NSStatusBar.system.thickness
+        let icon = NSImage(size: NSSize(width: side, height: side), flipped: false) { bounds in
+            let origin = NSPoint(x: bounds.midX - symbol.size.width / 2, y: bounds.midY - symbol.size.height / 2)
+            symbol.draw(at: origin, from: .zero, operation: .sourceOver, fraction: 1)
+            return true
+        }
+        icon.isTemplate = true
+        icon.accessibilityDescription = label
+        return icon
     }
 
     /// 原位显示一行释义及两个评分按钮；长释义可悬停查看或点击展开卡片。
